@@ -18,7 +18,7 @@ async fn test_yakbak_ollama_cloud_simple_stream() -> TestResult<()> {
 		ChatMessage::system("Answer in one sentence."),
 		ChatMessage::user("Why is the sky blue?"),
 	]);
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("ollama_cloud::gemma3:4b", chat_req, Some(&options))

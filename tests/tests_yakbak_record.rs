@@ -193,10 +193,8 @@ fn anthropic_adjudication_options() -> TestResult<ChatOptions> {
 	let mut options = ChatOptions::default()
 		.with_max_tokens(4096)
 		.with_reasoning_effort(ReasoningEffort::High)
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 	if let Ok(raw) = std::env::var("ANTHROPIC_SMOKE_EXTRA_BODY") {
 		let extra_body: Value = serde_json::from_str(&raw)
 			.map_err(|err| format!("ANTHROPIC_SMOKE_EXTRA_BODY must be valid JSON: {err}"))?;
@@ -213,11 +211,7 @@ fn anthropic_adjudication_options() -> TestResult<ChatOptions> {
 async fn record_anthropic_thinking_tool_stream() -> TestResult<()> {
 	let (client, mut server) = record_client("anthropic", "thinking_tool_stream", &anthropic_backend()).await?;
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let model = anthropic_thinking_model();
 	let initial_request = anthropic_thinking_tool_request();
@@ -353,8 +347,7 @@ async fn record_openai_resp_reasoning_stream() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(OPENAI_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -391,9 +384,8 @@ async fn record_openai_resp_reasoning_summary_capture() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream(OPENAI_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -412,7 +404,7 @@ async fn record_aihubmix_chat_stream() -> TestResult<()> {
 	let (client, mut server) = record_client("aihubmix", "chat_stream", &aihubmix_backend()).await?;
 
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("Say 'hello' and nothing else.")]);
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream(AIHUBMIX_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -433,8 +425,7 @@ async fn record_openai_resp_reasoning_stream_tools() -> TestResult<()> {
 	let chat_req = seed_tool_request();
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(OPENAI_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -459,9 +450,8 @@ async fn record_openai_resp_custom_grammar_tool() -> TestResult<()> {
 	let chat_req = seed_apply_patch_request();
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	// -- Turn 1: expect a custom tool call with the raw patch as input
 	let stream_res = client.exec_chat_stream(OPENAI_MODEL, chat_req.clone(), Some(&options)).await?;
@@ -560,8 +550,7 @@ async fn record_gemini_thinking_stream() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(GEMINI_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -606,9 +595,7 @@ async fn record_gemini_tool_stream() -> TestResult<()> {
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::High)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(GEMINI_TOOL_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -633,7 +620,7 @@ async fn record_gemini_url_context_stream() -> TestResult<()> {
 	)
 	.append_tool(Tool::new("urlContext").with_config(json!({})));
 
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream(GEMINI_URL_CONTEXT_MODEL, chat_req, Some(&options))
@@ -667,10 +654,7 @@ async fn record_gemini_builtin_with_functions() -> TestResult<()> {
 				})),
 		);
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream(GEMINI_URL_CONTEXT_MODEL, chat_req, Some(&options))
@@ -768,9 +752,7 @@ async fn record_gemini_multi_turn_thought_signatures() -> TestResult<()> {
 	})));
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::High)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+		.with_stream_accumulation(true);
 
 	let mut calls_answered = 0;
 	for turn in 1..=5 {
@@ -826,7 +808,7 @@ async fn record_github_copilot_simple_stream() -> TestResult<()> {
 		ChatMessage::system("Answer in one sentence"),
 		ChatMessage::user("Why is the sky blue?"),
 	]);
-	let options = ChatOptions::default().with_capture_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(GITHUB_COPILOT_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -845,7 +827,7 @@ async fn record_github_copilot_tool_stream() -> TestResult<()> {
 	let (client, mut server) = record_client("github_copilot", "tool_stream", &github_copilot_backend()).await?;
 
 	let chat_req = seed_tool_request();
-	let options = ChatOptions::default().with_capture_content(true).with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(GITHUB_COPILOT_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -903,7 +885,7 @@ async fn record_ollama_cloud_simple_stream() -> TestResult<()> {
 		ChatMessage::system("Answer in one sentence."),
 		ChatMessage::user("Why is the sky blue?"),
 	]);
-	let options = ChatOptions::default().with_capture_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	let stream_res = client.exec_chat_stream(OLLAMA_CLOUD_MODEL, chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -951,11 +933,7 @@ fn gemini_ix_tool_request() -> ChatRequest {
 async fn record_gemini_ix_tool_stream() -> TestResult<()> {
 	let (client, mut server) = record_client("gemini_ix", "tool_stream", &gemini_backend()).await?;
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream(GEMINI_IX_MODEL, gemini_ix_tool_request(), Some(&options))
@@ -1067,10 +1045,8 @@ fn bedrock_reasoning_tool_request() -> ChatRequest {
 
 fn bedrock_reasoning_options() -> ChatOptions {
 	ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true)
+		.with_stream_accumulation(true)
+		.with_include_usage(true)
 		.with_reasoning_effort(ReasoningEffort::Medium)
 }
 

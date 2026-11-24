@@ -13,7 +13,7 @@ use support::{TestResult, extract_stream_end};
 #[tokio::test]
 async fn anthropic_max_tokens_retains_partial_tool_call() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "max_tokens_tool_regression").await?;
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"anthropic::claude-opus-5",
@@ -34,7 +34,7 @@ async fn anthropic_max_tokens_retains_partial_tool_call() -> TestResult<()> {
 #[tokio::test]
 async fn responses_incomplete_retains_partial_tool_call() -> TestResult<()> {
 	let (client, _server) = replay_client("openai_resp", "incomplete_tool_regression").await?;
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"openai_resp::gpt-6-luna",
@@ -54,7 +54,7 @@ async fn responses_incomplete_retains_partial_tool_call() -> TestResult<()> {
 #[tokio::test]
 async fn responses_done_arguments_override_partial_delta() -> TestResult<()> {
 	let (client, _server) = replay_client("openai_resp", "arguments_on_done_regression").await?;
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"openai_resp::gpt-6-luna",
@@ -114,10 +114,7 @@ async fn openrouter_preserves_reasoning_details_order() -> TestResult<()> {
 async fn openrouter_stream_keeps_reasoning_details_for_the_next_turn() -> TestResult<()> {
 	let (client, server) = replay_client("open_router", "reasoning_details_stream_regression").await?;
 	let model = "open_router::anthropic/claude-sonnet-4";
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let request = ChatRequest::from_user("Read first");
 	let res = client.exec_chat_stream(model, request.clone(), Some(&options)).await?;
 	let end = extract_stream_end(res.stream).await?.stream_end;
@@ -147,7 +144,7 @@ async fn openrouter_stream_keeps_reasoning_details_for_the_next_turn() -> TestRe
 #[tokio::test]
 async fn openrouter_stream_keeps_tool_calls_with_sparse_indexes_apart() -> TestResult<()> {
 	let (client, _server) = replay_client("open_router", "tool_call_sparse_index_regression").await?;
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"open_router::fixture-model",
@@ -233,7 +230,7 @@ async fn gemini_nonstream_keeps_signature_on_function_call() -> TestResult<()> {
 #[tokio::test]
 async fn gemini_stream_keeps_provider_function_call_id() -> TestResult<()> {
 	let (client, server) = replay_client("gemini", "function_call_id_regression").await?;
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let request = ChatRequest::from_user("Weather");
 	let res = client
 		.exec_chat_stream("gemini-3-flash", request.clone(), Some(&options))
@@ -260,9 +257,7 @@ async fn gemini_stream_keeps_provider_function_call_id() -> TestResult<()> {
 #[tokio::test]
 async fn mistral_stream_separates_thinking_and_answer() -> TestResult<()> {
 	let (client, _server) = replay_client("mistral", "thinking_chunks_regression").await?;
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"mistral::mistral-large-4",
@@ -281,9 +276,7 @@ async fn mistral_stream_separates_thinking_and_answer() -> TestResult<()> {
 #[tokio::test]
 async fn responses_stream_captures_done_reasoning_and_incomplete_signatures() -> TestResult<()> {
 	let (client, _server) = replay_client("openai_resp", "stream_reasoning_done_and_incomplete_regression").await?;
-	let options = ChatOptions::default()
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let res = client
 		.exec_chat_stream(
 			"openai_resp::gpt-6-luna",

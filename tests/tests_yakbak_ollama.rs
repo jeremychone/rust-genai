@@ -35,11 +35,7 @@ async fn test_yakbak_ollama_ndjson_multi_event_stream() -> TestResult<()> {
 		ChatMessage::system("Answer in one sentence, then check the weather."),
 		ChatMessage::user("Why is the sky blue? And what is the weather in Paris?"),
 	]);
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	// -- Exec
 	let stream_res = client.exec_chat_stream("ollama::qwen3", chat_req, Some(&options)).await?;
@@ -92,7 +88,7 @@ async fn test_yakbak_ollama_cached_usage_stream() -> TestResult<()> {
 	let (client, _server) = replay_client("ollama", "cached_usage_stream").await?;
 
 	let chat_req = ChatRequest::from_user("Say hello.");
-	let options = ChatOptions::default().with_capture_usage(true);
+	let options = ChatOptions::default().with_include_usage(true);
 
 	// -- Exec
 	let stream_res = client.exec_chat_stream("ollama::llama3.2:3b", chat_req, Some(&options)).await?;
@@ -165,9 +161,7 @@ async fn test_yakbak_ollama_ndjson_multi_event_order() -> TestResult<()> {
 	let (client, _server) = replay_client("ollama", "ndjson_multi_event_stream").await?;
 
 	let chat_req = ChatRequest::from_user("Why is the sky blue? And what is the weather in Paris?");
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	// -- Exec
 	let stream_res = client.exec_chat_stream("ollama::qwen3", chat_req, Some(&options)).await?;

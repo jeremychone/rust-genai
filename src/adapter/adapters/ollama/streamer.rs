@@ -399,11 +399,7 @@ mod tests {
 	#[tokio::test]
 	async fn test_stream_captures_all_fields_sharing_a_line() -> Result<()> {
 		// -- Setup & Fixtures
-		let options = ChatOptions::default()
-			.with_capture_content(true)
-			.with_capture_reasoning_content(true)
-			.with_capture_tool_calls(true)
-			.with_capture_usage(true);
+		let options = ChatOptions::default().with_stream_accumulation(true);
 		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
 
 		// One final line carrying the last reasoning, the last content token,

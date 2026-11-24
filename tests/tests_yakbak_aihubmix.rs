@@ -14,7 +14,7 @@ async fn test_yakbak_aihubmix_chat_stream() -> TestResult<()> {
 	let (client, _server) = replay_client("aihubmix", "chat_stream").await?;
 
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("Say 'hello' and nothing else.")]);
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("aihubmix::gpt-4o-mini", chat_req, Some(&options))

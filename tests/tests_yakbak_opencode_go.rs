@@ -45,7 +45,7 @@ async fn test_yakbak_opencode_go_minimax_stream() -> TestResult<()> {
 
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("Say hello in one word")]);
 
-	let options = ChatOptions::default().with_capture_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	let stream_res = client
 		.exec_chat_stream(
@@ -99,7 +99,7 @@ async fn test_yakbak_opencode_go_openai_stream() -> TestResult<()> {
 
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("Say hello in one word")]);
 
-	let options = ChatOptions::default().with_capture_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 
 	let stream_res = client
 		.exec_chat_stream(

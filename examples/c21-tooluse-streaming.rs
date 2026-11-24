@@ -48,8 +48,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("What's the weather like in Shenzhen, China?")])
 		.with_tools(vec![weather_tool]);
 
-	// 3. Set options to capture tool calls in the streaming response
-	let chat_options = ChatOptions::default().with_capture_tool_calls(true);
+	// 3. Set options to accumulate stream deltas (including tool calls) into StreamEnd
+	let chat_options = ChatOptions::default().with_stream_accumulation(true);
 	let print_options = PrintChatStreamOptions::from_print_events(false);
 
 	// 4. Make the streaming call and handle the events

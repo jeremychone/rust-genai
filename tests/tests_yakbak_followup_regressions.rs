@@ -10,11 +10,11 @@ use serde_json::json;
 use support::yakbak::replay_client;
 use support::{TestResult, extract_stream_end};
 
-// #364: all thought parts in a frame must be retained when only reasoning capture is requested.
+// #364: all thought parts in a frame must be retained when stream accumulation is enabled.
 #[tokio::test]
 async fn gemini_stream_captures_every_thought_part() -> TestResult<()> {
 	let (client, _server) = replay_client("gemini", "multi_thought_capture_regression").await?;
-	let options = ChatOptions::default().with_capture_reasoning_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let result = client
 		.exec_chat_stream("gemini-2.5-flash", ChatRequest::from_user("hi"), Some(&options))
 		.await?;
@@ -23,7 +23,6 @@ async fn gemini_stream_captures_every_thought_part() -> TestResult<()> {
 		end.captured_reasoning_content.as_deref(),
 		Some("First thought. Second thought.")
 	);
-	assert!(end.captured_content.is_none());
 	Ok(())
 }
 
@@ -35,7 +34,7 @@ async fn anthropic_stream_skips_web_search_metadata() -> TestResult<()> {
 		.exec_chat_stream(
 			"anthropic::claude-opus-5-5",
 			ChatRequest::from_user("hi"),
-			Some(&ChatOptions::default().with_capture_content(true)),
+			Some(&ChatOptions::default().with_stream_accumulation(true)),
 		)
 		.await?;
 	let end = extract_stream_end(result.stream).await?;
@@ -70,11 +69,7 @@ async fn responses_incomplete_reason_stream() -> TestResult<()> {
 async fn anthropic_stream_captures_thinking_usage() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "thinking_usage_regression").await?;
 	let result = client
-		.exec_chat_stream(
-			"anthropic::claude-opus-5-5",
-			ChatRequest::from_user("hi"),
-			Some(&ChatOptions::default().with_capture_usage(true)),
-		)
+		.exec_chat_stream("anthropic::claude-opus-5-5", ChatRequest::from_user("hi"), None)
 		.await?;
 	let end = extract_stream_end(result.stream).await?.stream_end;
 	let usage = end.captured_usage.ok_or("usage")?;

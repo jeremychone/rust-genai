@@ -77,7 +77,7 @@ pub async fn common_test_chat_reasoning_ok(
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(reasoning_effort)
-		.with_capture_reasoning_content(true);
+		.with_include_reasoning(true);
 
 	// -- Exec
 	let chat_res = client.exec_chat(model, chat_req, Some(&options)).await?;
@@ -565,7 +565,7 @@ pub async fn common_test_chat_cache_explicit_1h_ttl_ok(model: &str) -> TestResul
 pub async fn common_test_chat_stream_cache_explicit_1h_ttl_ok(model: &str) -> TestResult<()> {
 	// -- Setup & Fixtures
 	let client = Client::builder()
-		.with_chat_options(ChatOptions::default().with_capture_usage(true))
+		.with_chat_options(ChatOptions::default().with_include_usage(true))
 		.build()?;
 	let big_content = get_big_content()?;
 	let chat_req = ChatRequest::new(vec![
@@ -629,16 +629,9 @@ pub async fn common_test_chat_stream_simple_ok(model: &str, checks: Option<Check
 	} = extract_stream_end(chat_res.stream).await?;
 	let content = content.ok_or("extract_stream_end SHOULD have extracted some content")?;
 
-	// -- Check no meta_usage and captured_content
+	// -- Check no captured_content (default stream_accumulation is None)
 	assert!(!content.is_empty(), "Content streamed should not be empty");
-	assert!(
-		stream_end.captured_usage.is_none(),
-		"StreamEnd should not have any meta_usage"
-	);
 
-	// NOTE: with gemini 3, signature is always sent back in the captured message content, even if
-	//       the captured_content is not set (because it meant capture message content)
-	//
 	let no_captured_text = match stream_end.captured_content.as_ref() {
 		None => true,
 		Some(cc) => cc.texts().is_empty(),
@@ -660,12 +653,11 @@ pub async fn common_test_chat_stream_simple_ok(model: &str, checks: Option<Check
 	Ok(())
 }
 
-/// Check that the capture content flag does the capture
-/// NOTE: When checking for reasoning, the captured_reasoning_content should be None in this function
+/// Check that full stream accumulation populates `StreamEnd.captured_content`.
 pub async fn common_test_chat_stream_capture_content_ok(model: &str) -> TestResult<()> {
 	// -- Setup & Fixtures
 	let client = Client::builder()
-		.with_chat_options(ChatOptions::default().with_capture_content(true))
+		.with_chat_options(ChatOptions::default().with_stream_accumulation(true))
 		.build()?;
 	let chat_req = seed_chat_req_simple();
 
@@ -680,20 +672,6 @@ pub async fn common_test_chat_stream_capture_content_ok(model: &str) -> TestResu
 		..
 	} = extract_stream_end(chat_res.stream).await?;
 
-	// -- Check meta_usage
-	// Should be None as not captured
-	assert!(
-		stream_end.captured_usage.is_none(),
-		"StreamEnd should not have any meta_usage"
-	);
-
-	// -- Check Reasoning Content
-	// Should always be none, as it was not instructed to be captured.
-	assert!(
-		stream_end.captured_reasoning_content.is_none(),
-		"The captured_reasoning_content should be None"
-	);
-
 	// -- Check captured_content
 	let captured_content = get_option_value!(stream_end.captured_content);
 	assert!(!captured_content.is_empty(), "captured_content.length should be > 0");
@@ -705,13 +683,12 @@ pub async fn common_test_chat_stream_capture_all_ok(model: &str, checks: Option<
 	validate_checks(checks.clone(), Check::REASONING_CONTENT | Check::REASONING_USAGE)?;
 
 	// -- Setup & Fixtures
-	let mut chat_options = ChatOptions::default()
-		.with_capture_usage(true)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+	let mut chat_options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	if contains_checks(checks.clone(), Check::REASONING_CONTENT | Check::REASONING_USAGE) {
-		chat_options = chat_options.with_reasoning_effort(ReasoningEffort::Medium);
+		chat_options = chat_options
+			.with_reasoning_effort(ReasoningEffort::Medium)
+			.with_include_reasoning(true);
 	}
 
 	let client = Client::builder().with_chat_options(chat_options).build()?;
@@ -836,7 +813,7 @@ pub async fn common_test_chat_stream_tool_capture_ok(model: &str) -> TestResult<
 	// -- Setup & Fixtures
 	let client = Client::new()?;
 	let chat_req = seed_chat_req_tool_simple();
-	let chat_options = ChatOptions::default().with_capture_tool_calls(true);
+	let chat_options = ChatOptions::default().with_stream_accumulation(true);
 
 	// -- Exec
 	let chat_res = client.exec_chat_stream(model, chat_req, Some(&chat_options)).await?;

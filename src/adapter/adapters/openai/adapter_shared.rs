@@ -227,7 +227,7 @@ impl OpenAIAdapter {
 		}
 
 		// -- Add supported ChatOptions
-		if stream & options_set.capture_usage().unwrap_or(false) {
+		if stream && options_set.include_usage().unwrap_or(false) {
 			payload.x_insert("stream_options", json!({"include_usage": true}))?;
 		}
 

@@ -710,3 +710,28 @@ fn test_openai_non_reasoning_models_keep_sampling_params_and_stop() {
 		assert_eq!(payload["stop"], json!(["END"]), "stop for {model}");
 	}
 }
+
+#[test]
+fn test_openai_stream_include_usage_opt_in() {
+	let build = |options: ChatOptions| {
+		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
+		OpenAIAdapter::util_to_web_request_data(
+			target("gpt-4o-mini"),
+			crate::adapter::ServiceType::ChatStream,
+			ChatRequest::from_user("hello"),
+			options_set,
+			None,
+		)
+		.expect("payload should build")
+		.payload
+	};
+
+	let default_payload = build(ChatOptions::default());
+	assert!(default_payload.get("stream_options").is_none());
+
+	let accum_only = build(ChatOptions::default().with_stream_accumulation(true));
+	assert!(accum_only.get("stream_options").is_none());
+
+	let with_usage = build(ChatOptions::default().with_include_usage(true));
+	assert_eq!(with_usage["stream_options"], json!({"include_usage": true}));
+}
