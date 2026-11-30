@@ -171,6 +171,11 @@ pub enum AdapterKind {
 	/// Uses `LLMTR_API_KEY`.
 	Llmtr,
 
+	/// Morse: private OpenAI-compatible inference for open-weight models (DeepSeek, GLM, Qwen, Kimi and others),
+	/// selected via the `morse::` namespace. Example: `morse::deepseek/deepseek-v4.1-flash`. Website: <https://trymorse.ai/inference>.
+	/// Uses `MORSE_API_KEY`. Embeddings are not supported.
+	Morse,
+
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
 
@@ -227,6 +232,7 @@ adapter_kind_str_maps! {
 	StandardCompute    => "StandardCompute",    "standardcompute",     adapters::all_adapters::StandardComputeAdapter;
 	UberLlm            => "UberLlm",            "uberllm",             adapters::all_adapters::UberLlmAdapter;
 	Llmtr              => "Llmtr",              "llmtr",               adapters::all_adapters::LlmtrAdapter;
+	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
