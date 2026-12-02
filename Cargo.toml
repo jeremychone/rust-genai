@@ -37,13 +37,14 @@ system-proxy = ["reqwest/system-proxy"]
 
 # -- AWS
 # AWS Bedrock Converse adapter using SigV4 signing + the full AWS credential chain.
-# Pulls in aws-config (env → profile → SSO → IMDS → AssumeRole) and aws-sigv4 (request signing).
+# Pulls in aws-config (env → profile → SSO → `aws login` → IMDS → AssumeRole) and aws-sigv4 (request signing).
 # Heavy: aws-config transitively adds aws-smithy-*, hyper, tower, h2.
 #
 # The simpler Bearer-token Bedrock adapter (BEDROCK_API_KEY) is always available — no feature
 # needed — since it has no extra dependencies.
 bedrock-sigv4 = [
 	"dep:aws-config",
+	"aws-config/credentials-login",
 	"dep:aws-credential-types",
 	"dep:aws-sigv4",
 ]
