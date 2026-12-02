@@ -478,6 +478,57 @@ pub async fn common_test_chat_cache_explicit_user_ok(model: &str) -> TestResult<
 	Ok(())
 }
 
+/// The only breakpoint is on a tool result, so without it nothing is cached.
+pub async fn common_test_chat_cache_explicit_tool_result_ok(model: &str) -> TestResult<()> {
+	// -- Setup & Fixtures
+	let client = Client::new()?;
+	let big_content = get_big_content()?;
+	let tool_call = ToolCall {
+		call_id: "call_read_files".to_string(),
+		fn_name: "read_files".to_string(),
+		fn_arguments: json!({ "glob": "./src/resolver/**/*.rs" }),
+		thought_signatures: None,
+	};
+	let tool_response = ToolResponse::from_tool_call(&tool_call, big_content);
+	let chat_req = ChatRequest::new(vec![
+		// -- Messages (deactivate to see the differences)
+		ChatMessage::system("Give a very short summary of what each of those files are about"),
+		ChatMessage::user("Read the resolver's files."),
+		ChatMessage::from(vec![tool_call]),
+		ChatMessage::from(tool_response).with_options(CacheControl::Ephemeral),
+	])
+	.append_tool(Tool::new("read_files").with_schema(json!({
+		"type": "object",
+		"properties": {
+			"glob": { "type": "string", "description": "The files to read" }
+		},
+		"required": ["glob"],
+	})));
+
+	// -- Exec
+	let chat_res = client.exec_chat(model, chat_req, None).await?;
+
+	// -- Check Content
+	let content = chat_res.first_text().ok_or("Should have content")?;
+	assert!(!content.trim().is_empty(), "Content should not be empty");
+
+	// -- Check Usage
+	let usage = &chat_res.usage;
+	let prompt_tokens_details = usage
+		.prompt_tokens_details
+		.as_ref()
+		.ok_or("Should have prompt_tokens_details")?;
+	let cache_creation_tokens = prompt_tokens_details.cache_creation_tokens.unwrap_or_default();
+	let cached_tokens = prompt_tokens_details.cached_tokens.unwrap_or_default();
+
+	assert!(
+		cache_creation_tokens > 0 || cached_tokens > 0,
+		"one of cache_creation_tokens or cached_tokens should be greater than 0"
+	);
+
+	Ok(())
+}
+
 pub async fn common_test_chat_cache_explicit_system_ok(model: &str) -> TestResult<()> {
 	// -- Setup & Fixtures
 	let client = Client::new()?;
