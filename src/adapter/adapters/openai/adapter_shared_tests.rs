@@ -2,7 +2,7 @@ use super::{OpenAIAdapter, ToWebRequestDataOptions};
 use crate::adapter::AdapterKind;
 use crate::chat::{
 	CacheControl, ChatMessage, ChatOptions, ChatOptionsSet, ChatRequest, ContentPart, MessageContent, Tool, ToolCall,
-	ToolChoice,
+	ToolChoice, ToolResponse,
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::{ModelIden, ServiceTarget};
@@ -411,6 +411,61 @@ fn test_gpt_5_6_chat_completion_places_breakpoint_on_last_eligible_block() -> Re
 
 	let last = blocks.get(2).ok_or_else(|| std::io::Error::other("missing last block"))?;
 	assert_eq!(last["prompt_cache_breakpoint"]["mode"], "explicit");
+
+	Ok(())
+}
+
+#[test]
+fn test_gpt_5_6_chat_completion_places_breakpoint_on_a_tool_result() -> Result<()> {
+	// -- Setup & Fixtures
+	let target = ServiceTarget {
+		model: ModelIden::new(AdapterKind::OpenAI, "gpt-5.6"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: Endpoint::from_static("https://api.openai.com/v1/"),
+	};
+	let calls = ChatMessage::assistant(vec![
+		ToolCall {
+			call_id: "call_1".to_string(),
+			fn_name: "get_weather".to_string(),
+			fn_arguments: json!({}),
+			thought_signatures: None,
+		},
+		ToolCall {
+			call_id: "call_2".to_string(),
+			fn_name: "get_weather".to_string(),
+			fn_arguments: json!({}),
+			thought_signatures: None,
+		},
+	]);
+	let results = ChatMessage::from(vec![
+		ToolResponse::new("call_1", "sunny"),
+		ToolResponse::new("call_2", "rainy"),
+	])
+	.with_options(CacheControl::Ephemeral);
+	let chat_req = ChatRequest::new(vec![ChatMessage::user("hello"), calls, results]);
+
+	// -- Exec
+	let web_req = OpenAIAdapter::util_to_web_request_data(
+		target,
+		crate::adapter::ServiceType::Chat,
+		chat_req,
+		ChatOptionsSet::default(),
+		None,
+	)?;
+
+	// -- Check
+	assert_eq!(web_req.payload["prompt_cache_options"]["mode"], "explicit");
+	let messages = web_req.payload["messages"]
+		.as_array()
+		.ok_or_else(|| std::io::Error::other("messages should be an array"))?;
+	let tools: Vec<&Value> = messages.iter().filter(|message| message["role"] == "tool").collect();
+	assert_eq!(tools.len(), 2);
+	// The message's last result carries the breakpoint, as a `text` block.
+	assert_eq!(tools[0]["content"], "sunny");
+	assert_eq!(
+		tools[1]["content"],
+		json!([{ "type": "text", "text": "rainy", "prompt_cache_breakpoint": { "mode": "explicit" } }])
+	);
 
 	Ok(())
 }

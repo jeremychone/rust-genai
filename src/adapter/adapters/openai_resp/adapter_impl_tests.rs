@@ -434,6 +434,81 @@ fn test_openai_resp_gpt_5_6_responses_places_breakpoint_on_last_eligible_content
 }
 
 #[test]
+fn test_openai_resp_gpt_5_6_responses_places_breakpoint_on_a_tool_result() {
+	let target = ServiceTarget {
+		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5.6"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: OpenAIRespAdapter::default_endpoint(AdapterKind::OpenAIResp),
+	};
+	let calls = ChatMessage::assistant(vec![
+		ToolCall {
+			call_id: "call_1".to_string(),
+			fn_name: "get_weather".to_string(),
+			fn_arguments: json!({}),
+			thought_signatures: None,
+		},
+		ToolCall {
+			call_id: "call_2".to_string(),
+			fn_name: "get_weather".to_string(),
+			fn_arguments: json!({}),
+			thought_signatures: None,
+		},
+	]);
+	let results = ChatMessage::from(vec![
+		ToolResponse::new("call_1", "sunny"),
+		ToolResponse::new("call_2", "rainy"),
+	])
+	.with_options(CacheControl::Ephemeral);
+	let chat_req = ChatRequest::new(vec![ChatMessage::user("hello"), calls, results]);
+
+	let web_req =
+		OpenAIRespAdapter::to_web_request_data(target, ServiceType::Chat, chat_req, ChatOptionsSet::default())
+			.expect("to_web_request_data should succeed");
+
+	assert_eq!(web_req.payload["prompt_cache_options"]["mode"], "explicit");
+	let input = web_req.payload["input"].as_array().expect("input should be an array");
+	let outputs: Vec<&Value> = input.iter().filter(|item| item["type"] == "function_call_output").collect();
+	assert_eq!(outputs.len(), 2);
+	// The message's last result carries the breakpoint, as an `input_text` block.
+	assert_eq!(outputs[0]["output"], "sunny");
+	assert_eq!(
+		outputs[1]["output"],
+		json!([{ "type": "input_text", "text": "rainy", "prompt_cache_breakpoint": { "mode": "explicit" } }])
+	);
+}
+
+#[test]
+fn test_openai_resp_gpt_5_6_responses_leaves_a_tool_result_without_cache_control_a_string() {
+	let target = ServiceTarget {
+		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5.6"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: OpenAIRespAdapter::default_endpoint(AdapterKind::OpenAIResp),
+	};
+	let calls = ChatMessage::assistant(vec![ToolCall {
+		call_id: "call_1".to_string(),
+		fn_name: "get_weather".to_string(),
+		fn_arguments: json!({}),
+		thought_signatures: None,
+	}]);
+	let chat_req = ChatRequest::new(vec![
+		ChatMessage::user("hello").with_options(CacheControl::Ephemeral),
+		calls,
+		ChatMessage::from(ToolResponse::new("call_1", "sunny")),
+	]);
+
+	let web_req =
+		OpenAIRespAdapter::to_web_request_data(target, ServiceType::Chat, chat_req, ChatOptionsSet::default())
+			.expect("to_web_request_data should succeed");
+
+	let input = web_req.payload["input"].as_array().expect("input should be an array");
+	let output = input
+		.iter()
+		.find(|item| item["type"] == "function_call_output")
+		.expect("a function_call_output item");
+	assert_eq!(output["output"], "sunny");
+}
+
+#[test]
 fn test_openai_resp_gpt_5_6_responses_ignores_tool_cache_control() {
 	let target = ServiceTarget {
 		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5.6"),

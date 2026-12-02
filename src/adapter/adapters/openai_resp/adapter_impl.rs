@@ -667,6 +667,7 @@ impl OpenAIRespAdapter {
 
 				// Tool Response (Function tool call output)
 				ChatRole::Tool => {
+					let mut last_output = None;
 					for part in msg.content {
 						if let ContentPart::ToolResponse(tool_response) = part {
 							let response_type = if custom_call_ids.contains(&tool_response.call_id) {
@@ -674,12 +675,21 @@ impl OpenAIRespAdapter {
 							} else {
 								"function_call_output"
 							};
+							last_output = Some(input_items.len());
 							input_items.push(json!({
 								"type": response_type,
 								"call_id": tool_response.call_id,
 								"output": tool_response.content,
 							}));
 						}
+					}
+					// A string output can't carry a breakpoint: the message's last output
+					// goes as one `input_text` block, which can.
+					if cache_controlled && let Some(at) = last_output {
+						let output = input_items[at]["output"].take();
+						let mut values = vec![json!({"type": "input_text", "text": output})];
+						apply_resp_cache_breakpoint(model_iden, &mut values, "message")?;
+						input_items[at]["output"] = Value::Array(values);
 					}
 
 					// TODO: Probably need to trace/warn that this will be ignored
