@@ -29,13 +29,12 @@ fn supports_anthropic_reasoning_xhigh(model_name: &str) -> bool {
 }
 
 /// Models where Anthropic enables adaptive thinking by default when the request omits the
-/// `thinking` field (currently the Claude Sonnet 5 and Claude Opus 5 families). These need an
-/// explicit `{"type": "disabled"}` to turn reasoning off.
+/// `thinking` field (currently the Claude Sonnet 5 and Claude Opus 5 families).
 ///
 /// NOTE: not derivable from `is_opus_4_7_or_higher` — Opus 4.7 and 4.8 are off by default, 5 is on.
 ///
-/// NOTE: Fable/Mythos thinking is always-on and cannot be disabled (an explicit "disabled"
-/// is rejected), so they are intentionally not listed — for them, `Zero` omits `thinking`.
+/// NOTE: on by default does not mean `{"type": "disabled"}` is accepted: Opus 5.5, Sonnet 5.5,
+/// Fable and Mythos reject it. `AnthropicThinkingOff` in `ant_model.rs` holds the per-model opt-out.
 fn anthropic_thinking_on_by_default(model_name: &str) -> bool {
 	model_name.contains("claude-sonnet-5") || model_name.contains("claude-opus-5")
 }
