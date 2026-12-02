@@ -524,20 +524,7 @@ impl AnthropicAdapter {
 
 		// -- Extract Model Name and Reasoning
 		let (_, raw_model_name) = model.model_name.namespace_and_name();
-
-		// -- Reasoning Budget
-		let (model_name, computed_reasoning_effort) = match (raw_model_name, options_set.reasoning_effort()) {
-			// No explicity reasoning_effor, try to infer from model name suffix (supports -zero and -none)
-			(model, None) => {
-				// let model_name: &str = &model.model_name;
-				let (reasoning, model_name) = ReasoningEffort::from_model_name(model);
-				// 'zero' is canonical; 'none' is backward-compat alias
-				// create the model name if there was a `-..` reasoning suffix
-				(model_name, reasoning)
-			}
-			// If reasoning effort, turn the low, medium, budget ones into Budget
-			(model, Some(effort)) => (model, Some(effort.clone())),
-		};
+		let (model_name, computed_reasoning_effort) = resolve_model_name_and_effort(raw_model_name, &options_set);
 		let anthropic_model = AnthropicModel::parse(model_name);
 		let capabilities = anthropic_model.capabilities();
 
@@ -844,6 +831,25 @@ impl AnthropicAdapter {
 		}
 
 		Ok(tool_value)
+	}
+}
+
+/// The model name to send and the reasoning effort, from a model name without its genai namespace.
+///
+/// With no explicit `reasoning_effort`, a trailing effort keyword (e.g., `-high`) is stripped
+/// from the name and becomes the effort. With an explicit effort, the name is kept as is.
+/// Hosts that put the model in the URL use the returned name there, so URL and body agree.
+pub(in crate::adapter::adapters) fn resolve_model_name_and_effort<'a>(
+	model_name: &'a str,
+	options_set: &ChatOptionsSet<'_, '_>,
+) -> (&'a str, Option<ReasoningEffort>) {
+	match options_set.reasoning_effort() {
+		// 'zero' is canonical; 'none' is a backward-compat alias.
+		None => {
+			let (effort, model_name) = ReasoningEffort::from_model_name(model_name);
+			(model_name, effort)
+		}
+		Some(effort) => (model_name, Some(effort.clone())),
 	}
 }
 
