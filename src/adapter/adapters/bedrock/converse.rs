@@ -55,6 +55,8 @@ pub(super) fn build_converse_payload(
 	options_set: ChatOptionsSet<'_, '_>,
 ) -> Result<Value> {
 	let (_, model_name) = model_iden.model_name.namespace_and_name();
+	let (suffix_effort, model_name) = ReasoningEffort::from_model_name(model_name);
+	let reasoning_effort = options_set.reasoning_effort().or(suffix_effort.as_ref());
 	let publisher = BedrockPublisher::from_model_id(model_name);
 
 	let ConverseRequestParts {
@@ -83,7 +85,7 @@ pub(super) fn build_converse_payload(
 
 	// inferenceConfig
 	let mut inference: Map<String, Value> = Map::new();
-	if nova_high_effort(publisher, options_set.reasoning_effort()) {
+	if nova_high_effort(publisher, reasoning_effort) {
 		// Nova rejects maxTokens, temperature and topP alongside high reasoning effort.
 		if options_set.max_tokens().is_some() || options_set.temperature().is_some() || options_set.top_p().is_some() {
 			warn!(
@@ -121,7 +123,7 @@ pub(super) fn build_converse_payload(
 	}
 
 	// additionalModelRequestFields — publisher-specific (reasoning, etc.)
-	if let Some(effort) = options_set.reasoning_effort()
+	if let Some(effort) = reasoning_effort
 		&& let Some(additional) = publisher_additional_fields(
 			publisher,
 			model_name,
@@ -811,6 +813,54 @@ mod tests {
 		assert_eq!(high_payload["inferenceConfig"]["maxTokens"], 128000);
 		// Opus 5 rejects `thinking.type: disabled`, so `Zero` sends no reasoning fields.
 		assert_eq!(zero_payload.get("additionalModelRequestFields"), None);
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_anthropic_suffix() -> Result<()> {
+		// -- Setup & Fixtures
+		let model_id = "us.anthropic.claude-opus-5-5-xhigh";
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+		let default_options = ChatOptions::default();
+		let explicit_options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Low);
+
+		// -- Exec
+		let suffix = payload_for(model_id, chat_req(), &default_options)?;
+		let explicit = payload_for(model_id, chat_req(), &explicit_options)?;
+
+		// -- Check
+		assert_eq!(
+			suffix["additionalModelRequestFields"],
+			json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "xhigh" } })
+		);
+		assert_eq!(suffix["inferenceConfig"]["maxTokens"], 128000);
+		assert_eq!(explicit["additionalModelRequestFields"]["output_config"]["effort"], "low");
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_nova_suffix() -> Result<()> {
+		// -- Setup & Fixtures
+		let model_id = "us.amazon.nova-2-lite-v1:0-high";
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+		let sampling_options = ChatOptions::default().with_temperature(0.5);
+		let explicit_options = sampling_options.clone().with_reasoning_effort(ReasoningEffort::Zero);
+
+		// -- Exec
+		let suffix = payload_for(model_id, chat_req(), &sampling_options)?;
+		let explicit = payload_for(model_id, chat_req(), &explicit_options)?;
+
+		// -- Check
+		assert!(suffix.get("inferenceConfig").is_none());
+		assert_eq!(
+			suffix["additionalModelRequestFields"]["inferenceConfig"]["reasoningConfig"]["maxReasoningEffort"],
+			"high"
+		);
+		assert_eq!(
+			explicit["inferenceConfig"],
+			json!({ "maxTokens": 5000, "temperature": 0.5 })
+		);
+		assert!(explicit.get("additionalModelRequestFields").is_none());
 		Ok(())
 	}
 
