@@ -6,7 +6,7 @@ use futures::StreamExt;
 use genai::Error;
 use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ChatStreamEvent, ContentPart, StopReason, ToolResponse};
 use serde_json::json;
-use support::yakbak::replay_client;
+use support::yakbak::{REPLAY_CHUNK_SIZE, replay_client};
 use support::{TestResult, extract_stream_end};
 
 // #340: retain a tool call when max_tokens ends an open Anthropic block.
@@ -321,5 +321,32 @@ async fn anthropic_nonstream_unsigned_thinking_preserves_reasoning_for_tool_use(
 			.iter()
 			.any(|p| p.as_reasoning_content() == Some("Plan the weather lookup."))
 	);
+	Ok(())
+}
+
+// #408: a `\r\n` split across two chunks doesn't end the event early. The cassette uses CRLF
+// and a long thinking signature pads it so the first replay chunk ends between the `\r` and
+// `\n` after `event: content_block_delta`, which used to drop the " from" delta.
+#[tokio::test]
+async fn anthropic_stream_keeps_delta_when_crlf_splits_across_chunks() -> TestResult<()> {
+	let scenario = "crlf_chunk_split_regression";
+	let cassette = std::fs::read(format!("tests/data/yakbak/anthropic/{scenario}/response_000.txt"))?;
+	assert!(
+		cassette[..REPLAY_CHUNK_SIZE].ends_with(b"event: content_block_delta\r")
+			&& cassette[REPLAY_CHUNK_SIZE] == b'\n',
+		"the cassette must split `\\r\\n` at the replay chunk boundary"
+	);
+
+	let (client, _server) = replay_client("anthropic", scenario).await?;
+	let options = ChatOptions::default().with_stream_accumulation(true);
+	let res = client
+		.exec_chat_stream(
+			"anthropic::claude-haiku-4-5",
+			ChatRequest::from_user("Hello"),
+			Some(&options),
+		)
+		.await?;
+	let end = extract_stream_end(res.stream).await?;
+	assert_eq!(end.content.as_deref(), Some("Hello from the other side."));
 	Ok(())
 }
