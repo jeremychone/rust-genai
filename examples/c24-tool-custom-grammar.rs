@@ -87,7 +87,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_tool_calls(true);
+		.with_stream_accumulation(true);
 
 	// -- Turn 1: stream the custom tool call (the raw patch)
 	println!("--- Streaming the custom tool call");

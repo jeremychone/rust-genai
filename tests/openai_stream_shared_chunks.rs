@@ -54,10 +54,7 @@ async fn run(deltas: &[(serde_json::Value, Option<&str>)]) -> (Vec<ChatStreamEve
 		auth: AuthData::Key("test".to_string()),
 		model: ModelIden::new(AdapterKind::OpenAI, "gpt-test"),
 	};
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let response = client
 		.exec_chat_stream(target, ChatRequest::from_user("hi"), Some(&options))
 		.await

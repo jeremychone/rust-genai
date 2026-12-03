@@ -48,11 +48,7 @@ fn tool_request() -> ChatRequest {
 async fn test_yakbak_gemini_ix_tool_stream() -> TestResult<()> {
 	let (client, _server) = replay_client("gemini_ix", "tool_stream").await?;
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream(MODEL, tool_request(), Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;

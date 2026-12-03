@@ -52,22 +52,37 @@ pub struct ChatOptions {
 	#[serde(skip)]
 	pub stream_read_timeout: Option<std::time::Duration>,
 
-	/// (streaming) Capture usage metadata; available in `StreamEnd.captured_usage`.
-	pub capture_usage: Option<bool>,
-
-	/// (streaming) Concatenate content chunks; available in `StreamEnd.captured_content`.
-	pub capture_content: Option<bool>,
-
-	/// (streaming) Concatenate reasoning chunks; available in `StreamEnd.captured_reasoning_content`.
-	pub capture_reasoning_content: Option<bool>,
-
-	/// (streaming) Collect tool calls; available in `StreamEnd.captured_tool_calls`.
-	pub capture_tool_calls: Option<bool>,
+	/// (streaming) Controls whether incremental chunk deltas (text content, reasoning content,
+	/// thought signatures, and tool calls) are accumulated into `StreamEnd`.
+	///
+	/// Defaults to [`StreamAccumulation::None`]. Non-chunk terminal metadata
+	/// (`captured_usage`, `captured_stop_reason`, `captured_response_id`,
+	/// `captured_response_headers`) is always populated on `StreamEnd` when available.
+	pub stream_accumulation: Option<StreamAccumulation>,
 
 	/// Capture the raw HTTP body (primarily for debugging/inspection).
-	/// Non-streaming only; available in ChatResponse::captured_raw_body.
-	/// For streaming, use [`ChatOptions::raw_frame_sink`]
+	/// Non-streaming only; available in `ChatResponse::captured_raw_body`.
+	/// For streaming, use [`ChatOptions::raw_frame_sink`].
 	pub capture_raw_body: Option<bool>,
+
+	/// Instructs the provider (when supported) to include reasoning text, summaries, or
+	/// encrypted reasoning items in the response payload (e.g., OpenAI Responses
+	/// `reasoning.summary = "detailed"` and `include = ["reasoning.encrypted_content"]`,
+	/// Gemini `thinkingConfig.includeThoughts = true`, Gemini Interactions
+	/// `thinking_summaries = "auto"`, and Anthropic adaptive thinking `display = "summarized"`).
+	///
+	/// Defaults to `false` (unset) so `genai` does not opt into extra provider request parameters
+	/// unless requested.
+	pub include_reasoning: Option<bool>,
+
+	/// Instructs the provider (when supported) to include token usage in streaming responses
+	/// when it is not returned by default (e.g., OpenAI Chat Completions
+	/// `stream_options: {"include_usage": true}`).
+	///
+	/// Defaults to `false` (unset) so `genai` does not send provider-specific opt-in request
+	/// parameters unless requested. Providers that return usage by default always populate
+	/// `StreamEnd.captured_usage`.
+	pub include_usage: Option<bool>,
 
 	/// Receives every raw provider frame as it is decoded (see [`ChatFrameSink`]).
 	///
@@ -149,42 +164,34 @@ impl ChatOptions {
 		self
 	}
 
-	/// Enables or disables capturing usage in streaming mode.
-	pub fn with_capture_usage(mut self, value: bool) -> Self {
-		self.capture_usage = Some(value);
-		self
-	}
-
-	/// Enables or disables capturing concatenated content in streaming mode.
-	pub fn with_capture_content(mut self, value: bool) -> Self {
-		self.capture_content = Some(value);
-		self
-	}
-
-	/// Enables or disables capturing concatenated reasoning content in streaming mode.
+	/// Sets whether streaming responses accumulate incremental chunk deltas (text content,
+	/// reasoning content, thought signatures, and tool calls) into `StreamEnd`.
 	///
-	/// This also gates capture of the thought signatures that accompany reasoning, because a
-	/// signature signs the reasoning text it belongs to and is unusable without it. To replay a
-	/// signed assistant turn back to a provider that requires it (Anthropic extended thinking with
-	/// tool use), enable this alongside `with_capture_tool_calls`. Providers that stream thought
-	/// signatures independently of this flag (for example Gemini) capture them regardless.
-	///
-	/// It also gates OpenRouter's streamed `reasoning_details`, which `captured_content` then carries
-	/// as `Custom` parts for the next request.
-	pub fn with_capture_reasoning_content(mut self, value: bool) -> Self {
-		self.capture_reasoning_content = Some(value);
-		self
-	}
-
-	/// Enables or disables capturing tool calls in streaming mode.
-	pub fn with_capture_tool_calls(mut self, value: bool) -> Self {
-		self.capture_tool_calls = Some(value);
+	/// Accepts [`StreamAccumulation`] or `bool` (`true` => [`StreamAccumulation::Full`],
+	/// `false` => [`StreamAccumulation::None`]). Defaults to [`StreamAccumulation::None`].
+	pub fn with_stream_accumulation(mut self, value: impl Into<StreamAccumulation>) -> Self {
+		self.stream_accumulation = Some(value.into());
 		self
 	}
 
 	/// Enables or disables capturing the raw HTTP body (non-streaming).
 	pub fn with_capture_raw_body(mut self, value: bool) -> Self {
 		self.capture_raw_body = Some(value);
+		self
+	}
+
+	/// Instructs the provider (when supported) to include reasoning text, summaries, or
+	/// encrypted reasoning items in the response payload (defaults to `false`).
+	pub fn with_include_reasoning(mut self, value: bool) -> Self {
+		self.include_reasoning = Some(value);
+		self
+	}
+
+	/// Instructs the provider (when supported) to include token usage in streaming responses
+	/// when it is not returned by default (e.g., OpenAI Chat Completions
+	/// `stream_options.include_usage`; defaults to `false`).
+	pub fn with_include_usage(mut self, value: bool) -> Self {
+		self.include_usage = Some(value);
 		self
 	}
 
@@ -603,34 +610,28 @@ impl ChatOptionsSet<'_, '_> {
 			.unwrap_or(&[])
 	}
 
-	pub fn capture_usage(&self) -> Option<bool> {
+	pub fn stream_accumulation(&self) -> Option<StreamAccumulation> {
 		self.chat
-			.and_then(|chat| chat.capture_usage)
-			.or_else(|| self.client.and_then(|client| client.capture_usage))
-	}
-
-	pub fn capture_content(&self) -> Option<bool> {
-		self.chat
-			.and_then(|chat| chat.capture_content)
-			.or_else(|| self.client.and_then(|client| client.capture_content))
-	}
-
-	pub fn capture_reasoning_content(&self) -> Option<bool> {
-		self.chat
-			.and_then(|chat| chat.capture_reasoning_content)
-			.or_else(|| self.client.and_then(|client| client.capture_reasoning_content))
-	}
-
-	pub fn capture_tool_calls(&self) -> Option<bool> {
-		self.chat
-			.and_then(|chat| chat.capture_tool_calls)
-			.or_else(|| self.client.and_then(|client| client.capture_tool_calls))
+			.and_then(|chat| chat.stream_accumulation)
+			.or_else(|| self.client.and_then(|client| client.stream_accumulation))
 	}
 
 	pub fn capture_raw_body(&self) -> Option<bool> {
 		self.chat
 			.and_then(|chat| chat.capture_raw_body)
 			.or_else(|| self.client.and_then(|client| client.capture_raw_body))
+	}
+
+	pub fn include_reasoning(&self) -> Option<bool> {
+		self.chat
+			.and_then(|chat| chat.include_reasoning)
+			.or_else(|| self.client.and_then(|client| client.include_reasoning))
+	}
+
+	pub fn include_usage(&self) -> Option<bool> {
+		self.chat
+			.and_then(|chat| chat.include_usage)
+			.or_else(|| self.client.and_then(|client| client.include_usage))
 	}
 
 	pub fn raw_frame_sink(&self) -> Option<Arc<dyn ChatFrameSink>> {
@@ -719,6 +720,41 @@ impl ChatOptionsSet<'_, '_> {
 }
 
 // endregion: --- ChatOptionsSet
+
+// region:    --- StreamAccumulation
+
+/// Controls whether streaming responses accumulate incremental chunk deltas
+/// (text content, reasoning content, thought signatures, and tool calls) into `StreamEnd`.
+///
+/// Non-chunk terminal metadata (`captured_usage`, `captured_stop_reason`,
+/// `captured_response_id`, `captured_response_headers`) is always populated on `StreamEnd`
+/// when provided by the upstream provider, regardless of this setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum StreamAccumulation {
+	/// Accumulate the full assistant turn (text content, reasoning content,
+	/// thought signatures, and tool calls) into `StreamEnd`.
+	Full,
+	/// Only emit live `ChatStreamEvent` chunks; do not accumulate incremental deltas
+	/// into `StreamEnd` (default).
+	#[default]
+	None,
+}
+
+impl StreamAccumulation {
+	/// Returns `true` when incremental stream deltas should be accumulated into `StreamEnd`.
+	pub fn is_full(&self) -> bool {
+		matches!(self, Self::Full)
+	}
+}
+
+impl From<bool> for StreamAccumulation {
+	fn from(value: bool) -> Self {
+		if value { Self::Full } else { Self::None }
+	}
+}
+
+// endregion: --- StreamAccumulation
 
 // region:    --- Tests
 
@@ -874,6 +910,25 @@ mod tests {
 		assert!(options.stop_sequences.is_empty());
 
 		Ok(())
+	}
+
+	#[test]
+	fn test_stream_accumulation_default_and_from_bool() {
+		assert_eq!(StreamAccumulation::default(), StreamAccumulation::None);
+		assert!(!StreamAccumulation::None.is_full());
+		assert!(StreamAccumulation::Full.is_full());
+
+		assert_eq!(StreamAccumulation::from(true), StreamAccumulation::Full);
+		assert_eq!(StreamAccumulation::from(false), StreamAccumulation::None);
+
+		let opts_true = ChatOptions::default().with_stream_accumulation(true);
+		assert_eq!(opts_true.stream_accumulation, Some(StreamAccumulation::Full));
+
+		let opts_false = ChatOptions::default().with_stream_accumulation(false);
+		assert_eq!(opts_false.stream_accumulation, Some(StreamAccumulation::None));
+
+		let opts_enum = ChatOptions::default().with_stream_accumulation(StreamAccumulation::Full);
+		assert_eq!(opts_enum.stream_accumulation, Some(StreamAccumulation::Full));
 	}
 }
 

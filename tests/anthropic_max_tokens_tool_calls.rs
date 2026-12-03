@@ -100,7 +100,7 @@ async fn end_of(events: &[serde_json::Value]) -> (Option<Vec<ToolCall>>, Option<
 		auth: AuthData::Key("test".to_string()),
 		model: ModelIden::new(AdapterKind::Anthropic, "claude-opus-5-5"),
 	};
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let response = client
 		.exec_chat_stream(target, ChatRequest::from_user("hi"), Some(&options))
 		.await

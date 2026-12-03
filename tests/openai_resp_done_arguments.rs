@@ -90,7 +90,7 @@ async fn partial_function_call_delta_uses_done_arguments() {
 		auth: AuthData::Key("test".to_string()),
 		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5"),
 	};
-	let options = ChatOptions::default().with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let response = client
 		.exec_chat_stream(target, ChatRequest::from_user("hi"), Some(&options))
 		.await

@@ -89,7 +89,7 @@ async fn text_of(events: &[serde_json::Value]) -> (String, bool) {
 		auth: AuthData::Key("test".to_string()),
 		model: ModelIden::new(AdapterKind::Anthropic, "claude-opus-5-5"),
 	};
-	let options = ChatOptions::default().with_capture_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let response = client
 		.exec_chat_stream(target, ChatRequest::from_user("hi"), Some(&options))
 		.await
