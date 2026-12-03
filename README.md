@@ -9,6 +9,8 @@ genai = "0.7"
 
 See [v0.7.x](#v070-released)
 
+Also, now [v0.8.0-alpha/rc](https://crates.io/crates/genai/versions) in development (main branch)
+
 <div align="center">
 
 <a href="https://crates.io/crates/genai"><img src="https://img.shields.io/crates/v/genai.svg" /></a>
