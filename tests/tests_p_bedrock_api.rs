@@ -24,6 +24,8 @@ const MODEL_BARE: &str = "bedrock_api::amazon.nova-lite-v1:0";
 const MODEL_NOVA_2: &str = "bedrock_api::us.amazon.nova-2-lite-v1:0";
 // Claude with adaptive thinking: rejects `thinking.type: enabled`, needs `output_config.effort`.
 const MODEL_CLAUDE_ADAPTIVE: &str = "bedrock_api::us.anthropic.claude-opus-5-5";
+// Claude that rejects `thinking.type: disabled` but takes `between_tools`.
+const MODEL_CLAUDE_BETWEEN_TOOLS: &str = "bedrock_api::us.anthropic.claude-sonnet-5-5";
 
 // region:    --- Chat
 
@@ -60,11 +62,25 @@ async fn test_chat_reasoning_claude_adaptive_high_ok() -> TestResult<()> {
 	common_tests::common_test_chat_reasoning_ok(MODEL_CLAUDE_ADAPTIVE, ReasoningEffort::High, None).await
 }
 
-/// Opus 5 rejects `thinking.type: disabled`, so `Zero` must send no reasoning fields.
+/// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`, so `Zero` sends no reasoning fields.
 #[tokio::test]
 #[serial(bedrock_api)]
 async fn test_chat_reasoning_claude_adaptive_zero_ok() -> TestResult<()> {
 	common_tests::common_test_chat_reasoning_ok(MODEL_CLAUDE_ADAPTIVE, ReasoningEffort::Zero, None).await
+}
+
+/// Haiku 5.5 thinks by default; `Zero` sends `thinking.type: disabled`.
+#[tokio::test]
+#[serial(bedrock_api)]
+async fn test_chat_reasoning_claude_zero_disabled_ok() -> TestResult<()> {
+	common_tests::common_test_chat_reasoning_ok(MODEL_ANTHROPIC, ReasoningEffort::Zero, None).await
+}
+
+/// Sonnet 5.5 rejects `disabled`; `Zero` sends `thinking.type: between_tools`.
+#[tokio::test]
+#[serial(bedrock_api)]
+async fn test_chat_reasoning_claude_zero_between_tools_ok() -> TestResult<()> {
+	common_tests::common_test_chat_reasoning_ok(MODEL_CLAUDE_BETWEEN_TOOLS, ReasoningEffort::Zero, None).await
 }
 
 // endregion: --- Chat
