@@ -1,5 +1,14 @@
 `.` minor | `-` Fix | `+` Addition | `^` improvement | `!` Change | `>` Refactor
 
+## 2026-12-03 [v0.8.0-alpha.1](https://github.com/jeremychone/rust-genai/compare/v0.7.7...v0.8.0-alpha.1)
+
+See the [v0.8.0 migration guide](docs/migration/migration-v_0_7_to_0_8.md).
+
+- `!` **chat** - Replace the four stream capture flags with `with_stream_accumulation(true)` to collect text, reasoning, thought signatures, and tool calls in `StreamEnd`. Off by default; live events and raw-body capture are unchanged. Use `with_include_reasoning(true)` and `with_include_usage(true)` to request provider data. (PR #403)
+- `+` **chat** - `StreamEnd` retains provider-supplied usage, stop reason, and response ID even without accumulation. Chat and stream responses capture HTTP headers automatically; `Headers::get` is case-insensitive. (PR #403)
+- `-` **bedrock** - Both auth modes strip reasoning suffixes like `-xhigh` from Converse and ConverseStream URLs. Effort precedence: per-call options, client defaults, then suffix.
+- `!` **bedrock** - Unset `max_tokens` now uses Bedrock defaults for `amazon.*` and OpenAI models instead of 5,000 and 16,384, respectively. Anthropic defaults and Nova high-effort restrictions are unchanged.
+
 ## 2026-12-03 [v0.7.7](https://github.com/jeremychone/rust-genai/compare/v0.7.6...v0.7.7)
 
 - `+` New Adapters:

@@ -4,6 +4,11 @@ A huge thank you to all the contributors. The `genai` crate is so lucky, we only
 
 _If I forgot your PR, feel free to submit a PR_
 
+## v0.8.0 (in Alpha release)
+
+- [ropoctl](https://github.com/ropoctl)
+  - [#403](https://github.com/jeremychone/rust-genai/pull/403) feat(chat): separate stream accumulation from provider opt-ins, and retain response metadata automatically
+
 ## v0.7.7 
 
 - [vdavid](https://github.com/vdavid)
