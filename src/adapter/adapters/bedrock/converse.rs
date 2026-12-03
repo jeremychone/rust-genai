@@ -55,6 +55,8 @@ pub(super) fn build_converse_payload(
 	options_set: ChatOptionsSet<'_, '_>,
 ) -> Result<Value> {
 	let (_, model_name) = model_iden.model_name.namespace_and_name();
+	let (suffix_effort, model_name) = ReasoningEffort::from_model_name(model_name);
+	let reasoning_effort = options_set.reasoning_effort().or(suffix_effort.as_ref());
 	let publisher = BedrockPublisher::from_model_id(model_name);
 
 	let ConverseRequestParts {
@@ -83,7 +85,14 @@ pub(super) fn build_converse_payload(
 
 	// inferenceConfig
 	let mut inference: Map<String, Value> = Map::new();
-	if nova_high_effort(publisher, options_set.reasoning_effort()) {
+	// Apply Nova's compatibility guard whenever the effective effort maps to high, including
+	// when it comes from a model-name suffix. This avoids a Bedrock validation error without
+	// imposing an adapter-side token cap. Stop sequences remain independent of this guard.
+	let is_nova_high_effort = nova_high_effort(publisher, reasoning_effort);
+	if let Some(max_tokens) = resolve_max_tokens(&options_set, publisher, model_name, is_nova_high_effort) {
+		inference.insert("maxTokens".to_string(), json!(max_tokens));
+	}
+	if is_nova_high_effort {
 		// Nova rejects maxTokens, temperature and topP alongside high reasoning effort.
 		if options_set.max_tokens().is_some() || options_set.temperature().is_some() || options_set.top_p().is_some() {
 			warn!(
@@ -91,8 +100,6 @@ pub(super) fn build_converse_payload(
 			);
 		}
 	} else {
-		let max_tokens = resolve_max_tokens(model_name, &options_set);
-		inference.insert("maxTokens".to_string(), json!(max_tokens));
 		// Some Anthropic models only accept default sampling values and answer temperature / topP with a 400.
 		let supports_sampling = match publisher {
 			BedrockPublisher::Anthropic => {
@@ -121,7 +128,7 @@ pub(super) fn build_converse_payload(
 	}
 
 	// additionalModelRequestFields — publisher-specific (reasoning, etc.)
-	if let Some(effort) = options_set.reasoning_effort()
+	if let Some(effort) = reasoning_effort
 		&& let Some(additional) = publisher_additional_fields(
 			publisher,
 			model_name,
@@ -283,19 +290,22 @@ pub(super) fn parse_usage(mut usage_value: Value) -> Usage {
 	}
 }
 
-fn resolve_max_tokens(model_name: &str, options_set: &ChatOptionsSet) -> u32 {
-	options_set.max_tokens().unwrap_or_else(|| {
-		// Conservative defaults by publisher; most Bedrock publishers require maxTokens in inferenceConfig.
-		match BedrockPublisher::from_model_id(model_name) {
-			BedrockPublisher::Anthropic => {
-				let capabilities = AnthropicModel::parse(anthropic_model_name(model_name)).capabilities();
-				AnthropicAdapter::resolve_max_tokens_for_capabilities(&capabilities, options_set)
-			}
-			BedrockPublisher::AmazonNova => 5000,
-			// Reasoning tokens count against the output budget.
-			BedrockPublisher::OpenAI => 16384,
-			BedrockPublisher::Other => 4096,
+fn resolve_max_tokens(
+	options_set: &ChatOptionsSet,
+	publisher: BedrockPublisher,
+	model_name: &str,
+	is_nova_high_effort: bool,
+) -> Option<u32> {
+	let max_tokens = options_set.max_tokens().filter(|_max_tokens| !is_nova_high_effort);
+	max_tokens.or_else(|| match publisher {
+		BedrockPublisher::Anthropic => {
+			let capabilities = AnthropicModel::parse(anthropic_model_name(model_name)).capabilities();
+			Some(AnthropicAdapter::resolve_max_tokens_for_capabilities(
+				&capabilities,
+				options_set,
+			))
 		}
+		_ => None,
 	})
 }
 
@@ -809,9 +819,57 @@ mod tests {
 			high_payload["additionalModelRequestFields"],
 			json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "high" } })
 		);
-		assert_eq!(high_payload["inferenceConfig"]["maxTokens"], 128000);
+		assert_eq!(high_payload["inferenceConfig"], json!({ "maxTokens": 128_000 }));
 		// Opus 5 rejects `thinking.type: disabled`, so `Zero` sends no reasoning fields.
 		assert_eq!(zero_payload.get("additionalModelRequestFields"), None);
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_anthropic_suffix() -> Result<()> {
+		// -- Setup & Fixtures
+		let model_id = "us.anthropic.claude-opus-5-5-xhigh";
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+		let default_options = ChatOptions::default();
+		let explicit_options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Low);
+
+		// -- Exec
+		let suffix = payload_for(model_id, chat_req(), &default_options)?;
+		let explicit = payload_for(model_id, chat_req(), &explicit_options)?;
+
+		// -- Check
+		assert_eq!(
+			suffix["additionalModelRequestFields"],
+			json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "xhigh" } })
+		);
+		assert_eq!(suffix["inferenceConfig"], json!({ "maxTokens": 128_000 }));
+		assert_eq!(
+			explicit["additionalModelRequestFields"]["output_config"]["effort"],
+			"low"
+		);
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_nova_suffix() -> Result<()> {
+		// -- Setup & Fixtures
+		let model_id = "us.amazon.nova-2-lite-v1:0-high";
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+		let sampling_options = ChatOptions::default().with_temperature(0.5);
+		let explicit_options = sampling_options.clone().with_reasoning_effort(ReasoningEffort::Zero);
+
+		// -- Exec
+		let suffix = payload_for(model_id, chat_req(), &sampling_options)?;
+		let explicit = payload_for(model_id, chat_req(), &explicit_options)?;
+
+		// -- Check
+		assert!(suffix.get("inferenceConfig").is_none());
+		assert_eq!(
+			suffix["additionalModelRequestFields"]["inferenceConfig"]["reasoningConfig"]["maxReasoningEffort"],
+			"high"
+		);
+		assert_eq!(explicit["inferenceConfig"], json!({ "temperature": 0.5 }));
+		assert!(explicit.get("additionalModelRequestFields").is_none());
 		Ok(())
 	}
 
@@ -859,10 +917,8 @@ mod tests {
 			medium["additionalModelRequestFields"],
 			json!({ "inferenceConfig": { "reasoningConfig": { "type": "enabled", "maxReasoningEffort": "medium" } } })
 		);
-		assert_eq!(
-			medium["inferenceConfig"],
-			json!({ "maxTokens": 5000, "temperature": 0.5 })
-		);
+		assert_eq!(medium["inferenceConfig"], json!({ "temperature": 0.5 }));
+		assert!(zero.get("inferenceConfig").is_none());
 		assert!(zero.get("additionalModelRequestFields").is_none());
 		Ok(())
 	}
@@ -886,6 +942,48 @@ mod tests {
 			payload["additionalModelRequestFields"]["inferenceConfig"]["reasoningConfig"]["maxReasoningEffort"],
 			"high"
 		);
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_max_tokens_option_precedence() -> Result<()> {
+		// -- Setup & Fixtures
+		let model_iden = ModelIden::new(AdapterKind::BedrockApi, "us.amazon.nova-2-lite-v1:0-medium");
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+		let client = ChatOptions::default().with_max_tokens(6000);
+		let per_call = ChatOptions::default().with_max_tokens(7000);
+		let options_set = ChatOptionsSet::default().with_client_options(Some(&client));
+
+		// -- Exec
+		let default = build_converse_payload(&model_iden, chat_req(), options_set.clone())?;
+		let override_payload =
+			build_converse_payload(&model_iden, chat_req(), options_set.with_chat_options(Some(&per_call)))?;
+
+		// -- Check
+		assert_eq!(default["inferenceConfig"], json!({ "maxTokens": 6000 }));
+		assert_eq!(override_payload["inferenceConfig"], json!({ "maxTokens": 7000 }));
+		Ok(())
+	}
+
+	#[test]
+	fn test_bedrock_converse_build_converse_payload_stop_sequences_without_max_tokens() -> Result<()> {
+		// -- Setup & Fixtures
+		let options = ChatOptions::default().with_stop_sequence("END");
+		let chat_req = || ChatRequest::new(vec![ChatMessage::user("hi")]);
+
+		// -- Exec & Check
+		for model_id in [
+			"us.amazon.nova-2-lite-v1:0-high",
+			"global.openai.gpt-5.6-terra",
+			"meta.llama3-1-70b-instruct-v1:0",
+		] {
+			let payload = payload_for(model_id, chat_req(), &options)?;
+			assert_eq!(
+				payload["inferenceConfig"],
+				json!({ "stopSequences": ["END"] }),
+				"{model_id}"
+			);
+		}
 		Ok(())
 	}
 
@@ -1066,7 +1164,7 @@ mod tests {
 			ChatRequest::new(vec![ChatMessage::user("hi")]),
 			&ChatOptions::default(),
 		)?;
-		assert_eq!(payload["inferenceConfig"]["maxTokens"], 64000);
+		assert_eq!(payload["inferenceConfig"], json!({ "maxTokens": 64_000 }));
 		Ok(())
 	}
 

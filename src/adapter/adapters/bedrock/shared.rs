@@ -1,6 +1,7 @@
 //! Shared helpers used by both the SigV4 and API-key Bedrock adapters.
 
 use crate::adapter::{AdapterKind, ServiceType};
+use crate::chat::ReasoningEffort;
 use crate::resolver::Endpoint;
 use crate::webc::StreamRequest as RequestBuilder;
 use crate::{Error, ModelIden, Result};
@@ -43,6 +44,7 @@ pub(super) fn build_service_url(
 ) -> Result<String> {
 	let base_url = endpoint.base_url();
 	let (_, model_name) = model.model_name.namespace_and_name();
+	let (_, model_name) = ReasoningEffort::from_model_name(model_name);
 	// Model IDs contain ':' (e.g., anthropic.claude-sonnet-4-5-20250929-v1:0) and must be
 	// URL-encoded inside the path segment.
 	let encoded = urlencode_path_segment(model_name);
@@ -116,3 +118,43 @@ fn async_stream_once(
 		Ok(bytes)
 	})
 }
+
+ // region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>; // For tests.
+
+	use super::*;
+
+	#[test]
+	fn test_bedrock_shared_build_service_url_reasoning_suffix() -> Result<()> {
+		// -- Setup & Fixtures
+		let base_url = "https://bedrock-runtime.us-east-1.amazonaws.com/";
+		let cases = [
+			(
+				"bedrock_api::us.anthropic.claude-opus-5-5-xhigh",
+				"us.anthropic.claude-opus-5-5",
+			),
+			("amazon.nova-2-lite-v1:0-zero", "amazon.nova-2-lite-v1%3A0"),
+			("amazon.nova-2-lite-v1:0", "amazon.nova-2-lite-v1%3A0"),
+			("global.openai.gpt-5.6-terra", "global.openai.gpt-5.6-terra"),
+		];
+
+		// -- Exec & Check
+		for (model_name, encoded_name) in cases {
+			let kind = AdapterKind::BedrockApi;
+			let model = ModelIden::new(kind, model_name);
+			for (service_type, operation) in [
+				(ServiceType::Chat, "converse"),
+				(ServiceType::ChatStream, "converse-stream"),
+			] {
+				let url = build_service_url(&model, service_type, Endpoint::from_static(base_url), kind)?;
+				assert_eq!(url, format!("{base_url}model/{encoded_name}/{operation}"), "{model_name}");
+			}
+		}
+		Ok(())
+	}
+}
+
+// endregion: --- Tests
