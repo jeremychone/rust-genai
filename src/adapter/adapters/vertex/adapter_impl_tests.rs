@@ -88,3 +88,62 @@ fn test_vertex_claude_sends_tool_choice_effort_and_format() -> Result<()> {
 
 	Ok(())
 }
+
+fn vertex_claude_target(model_name: &'static str) -> ServiceTarget {
+	ServiceTarget {
+		endpoint: Endpoint::from_static("https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/"),
+		auth: AuthData::from_single("test-token"),
+		model: ModelIden::from_static(AdapterKind::Vertex, model_name),
+	}
+}
+
+#[test]
+fn test_vertex_claude_effort_suffix_is_stripped_from_url() -> Result<()> {
+	// -- Setup & Fixtures
+	let target = vertex_claude_target("claude-opus-4-6-high");
+
+	// -- Exec
+	let data = VertexAdapter::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hi"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert!(
+		data.url.ends_with("/publishers/anthropic/models/claude-opus-4-6:rawPredict"),
+		"{}",
+		data.url
+	);
+	assert_eq!(data.payload["output_config"]["effort"], "high", "{}", data.payload);
+
+	Ok(())
+}
+
+#[test]
+fn test_vertex_claude_explicit_effort_keeps_suffix_in_url() -> Result<()> {
+	// -- Setup & Fixtures
+	let target = vertex_claude_target("claude-opus-4-6-high");
+	let options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Low);
+	let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
+
+	// -- Exec
+	let data = VertexAdapter::to_web_request_data(
+		target,
+		ServiceType::ChatStream,
+		ChatRequest::from_user("hi"),
+		options_set,
+	)?;
+
+	// -- Check
+	assert!(
+		data.url
+			.ends_with("/publishers/anthropic/models/claude-opus-4-6-high:streamRawPredict"),
+		"{}",
+		data.url
+	);
+	assert_eq!(data.payload["output_config"]["effort"], "low", "{}", data.payload);
+
+	Ok(())
+}
