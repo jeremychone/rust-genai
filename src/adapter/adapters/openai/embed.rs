@@ -279,9 +279,20 @@ mod tests {
 
 	#[test]
 	fn test_to_embed_request_data_auth_none_still_fails_for_delegating_adapter() {
-		let res = embed_web_req_for_kind(AdapterKind::Groq, AuthData::None);
+		for kind in [AdapterKind::Groq, AdapterKind::Custom(0)] {
+			let res = embed_web_req_for_kind(kind, AuthData::None);
 
-		assert!(matches!(res, Err(Error::Resolver { .. })));
+			assert!(
+				matches!(
+					res,
+					Err(Error::Resolver {
+						resolver_error: crate::resolver::Error::ResolverAuthDataNotSingleValue,
+						..
+					})
+				),
+				"{kind:?} must still require a key"
+			);
+		}
 	}
 
 	#[test]

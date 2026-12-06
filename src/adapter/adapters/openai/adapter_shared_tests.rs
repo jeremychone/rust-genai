@@ -846,9 +846,20 @@ fn test_openai_chat_auth_missing_env_still_fails() {
 
 #[test]
 fn test_openai_chat_auth_none_still_fails_for_delegating_adapter() {
-	let res = openai_chat_web_req_for_kind(AdapterKind::Groq, AuthData::None);
+	for kind in [AdapterKind::Groq, AdapterKind::Custom(0)] {
+		let res = openai_chat_web_req_for_kind(kind, AuthData::None);
 
-	assert!(matches!(res, Err(crate::Error::Resolver { .. })));
+		assert!(
+			matches!(
+				res,
+				Err(crate::Error::Resolver {
+					resolver_error: crate::resolver::Error::ResolverAuthDataNotSingleValue,
+					..
+				})
+			),
+			"{kind:?} must still require a key"
+		);
+	}
 }
 
 // endregion: --- Anonymous Auth
