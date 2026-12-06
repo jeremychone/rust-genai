@@ -266,7 +266,7 @@ impl futures::Stream for OpenAIRespStreamer {
 										serde_error,
 									})));
 								}
-								// The frame says the answer ended, so what was gathered is kept (some compatible
+								// The frame says the answer ended, so the text and tool calls gathered are kept (some compatible
 								// backends leave required fields out of it).
 								Some("response.completed" | "response.incomplete") => self.saw_end_marker = true,
 								_ => {}
@@ -516,6 +516,8 @@ impl futures::Stream for OpenAIRespStreamer {
 								),
 							})));
 						}
+						// No terminal frame to read the output from, so keep the tool calls that streamed.
+						self.capture_tool_calls(&[]);
 						let inter_stream_end = InterStreamEnd {
 							captured_usage: self.captured_data.usage.take(),
 							captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
