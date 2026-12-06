@@ -5,6 +5,7 @@ use crate::adapter::adapters::support::get_api_key;
 use crate::adapter::{Adapter, ServiceType, WebRequestData, adapters};
 use crate::chat::Usage;
 use crate::embed::{EmbedOptionsSet, EmbedRequest, EmbedResponse, Embedding};
+use crate::resolver::AuthData;
 use crate::webc::WebResponse;
 use crate::{Error, Headers, ModelIden, Result, ServiceTarget};
 use serde::{Deserialize, Serialize};
@@ -96,13 +97,13 @@ pub fn to_embed_request_data(
 	options_set: EmbedOptionsSet<'_, '_>,
 ) -> Result<WebRequestData> {
 	let ServiceTarget { model, auth, .. } = service_target;
-	let api_key = get_api_key(auth, &model)?;
-
-	// Build headers
-	let mut headers = Headers::from(vec![
-		("Authorization".to_string(), format!("Bearer {api_key}")),
-		("Content-Type".to_string(), "application/json".to_string()),
-	]);
+	// NOTE: `AuthData::None` only reaches this point when set explicitly (the default OpenAI auth is
+	//       `AuthData::FromEnv`), e.g., for a keyless OpenAI-compatible endpoint. Omit the header then.
+	let mut headers = Headers::from(("Content-Type".to_string(), "application/json".to_string()));
+	if !matches!(auth, AuthData::None) {
+		let api_key = get_api_key(auth, &model)?;
+		headers.merge(("Authorization".to_string(), format!("Bearer {api_key}")));
+	}
 
 	// Add custom headers from options
 	if let Some(custom_headers) = options_set.headers() {
@@ -227,6 +228,40 @@ mod tests {
 		let response = embed_response(serde_json::json!(encoded)).expect("base64 embedding");
 
 		assert_eq!(response.embeddings[0].vector, vec![1.0, -2.5]);
+	}
+
+	fn embed_web_req(auth: AuthData) -> Result<WebRequestData> {
+		let target = ServiceTarget {
+			model: ModelIden::new(AdapterKind::OpenAI, "text-embedding-3-small"),
+			auth,
+			endpoint: crate::resolver::Endpoint::from_static("https://keyless.example.com/v1/"),
+		};
+
+		to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_auth_none_omits_authorization_header() -> Result<()> {
+		let web_req = embed_web_req(AuthData::None)?;
+
+		assert!(web_req.headers.get("Authorization").is_none());
+		assert_eq!(web_req.headers.get("Content-Type"), Some("application/json"));
+
+		Ok(())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_auth_key_sets_authorization_header() -> Result<()> {
+		let web_req = embed_web_req(AuthData::from_single("test-key"))?;
+
+		assert_eq!(web_req.headers.get("Authorization"), Some("Bearer test-key"));
+
+		Ok(())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_missing_env_still_fails() {
+		assert!(embed_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET")).is_err());
 	}
 
 	#[test]
