@@ -48,8 +48,8 @@ Key auth findings from protocol validation:
 
 - `x-opencode-session` is required on chat requests, on both the OpenAI and the MiniMax (Anthropic) paths. Without it the service returns HTTP 400 `MissingSessionID`.
 - Value: the `prompt_cache_key` chat option when set (stable per conversation), else one `ses_<uuid>` id shared by the whole process.
-- A caller can override it with a lowercase `x-opencode-session` entry in `ChatOptions::with_extra_headers`.
-- Embedding and decision requests do not need it. This adapter does not support embeddings.
+- A caller can override it with a lowercase `x-opencode-session` entry in `extra_headers` (client or request chat options).
+- Embedding requests do not need it, and this adapter does not support embeddings anyway.
 
 ## Response Handling
 
