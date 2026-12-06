@@ -18,6 +18,8 @@ pub struct OpenAIRespStreamer {
 	// -- Set by the poll_next
 	/// Flag to prevent polling the EventSource after a MessageStop event
 	done: bool,
+	/// Set when a `[DONE]` frame was seen, which some Responses-compatible endpoints send in place of a terminal event.
+	saw_done_marker: bool,
 	captured_data: StreamerCapturedData,
 
 	in_progress_tool_calls: BTreeMap<usize, ToolCall>,
@@ -128,6 +130,7 @@ impl OpenAIRespStreamer {
 		Self {
 			inner: inner.with_frame_tap(frame_tap),
 			done: false,
+			saw_done_marker: false,
 			options: StreamerOptions::new(model_iden, options_set),
 			captured_data: Default::default(),
 			in_progress_tool_calls: BTreeMap::new(),
@@ -249,6 +252,18 @@ impl futures::Stream for OpenAIRespStreamer {
 					let stream_event: RespStreamEvent = match serde_json::from_str(&message.data) {
 						Ok(stream_event) => stream_event,
 						Err(serde_error) => {
+							if message.data.trim() == "[DONE]" {
+								self.saw_done_marker = true;
+								continue;
+							}
+							// A terminal frame that arrived but cannot be read must not pass as a clean finish.
+							if is_terminal_frame(&message.data) {
+								self.done = true;
+								return Poll::Ready(Some(Err(Error::StreamParse {
+									model_iden: self.options.model_iden.clone(),
+									serde_error,
+								})));
+							}
 							// If we are in debug, we might want to know about this
 							tracing::warn!(
 								"OpenAIRespStreamer - fail to parse event (skipping). Cause: {serde_error}. Data: {}",
@@ -484,6 +499,15 @@ impl futures::Stream for OpenAIRespStreamer {
 				None => {
 					if !self.done {
 						self.done = true;
+						// The stream closed with no terminal event, so the answer may be cut. Only a `[DONE]` marker excuses it.
+						if !self.saw_done_marker {
+							return Poll::Ready(Some(Err(Error::StreamParse {
+								model_iden: self.options.model_iden.clone(),
+								serde_error: serde::de::Error::custom(
+									"stream ended before a terminal event (response.completed, response.failed, response.incomplete or error)",
+								),
+							})));
+						}
 						let inter_stream_end = InterStreamEnd {
 							captured_usage: self.captured_data.usage.take(),
 							captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
@@ -506,6 +530,16 @@ impl futures::Stream for OpenAIRespStreamer {
 }
 
 // region:    --- Support
+
+/// Is this raw frame one of the events that end a Responses stream?
+fn is_terminal_frame(data: &str) -> bool {
+	let value: Option<Value> = serde_json::from_str(data).ok();
+	let typ = value.as_ref().and_then(|value| value.get("type")).and_then(Value::as_str);
+	matches!(
+		typ,
+		Some("response.completed" | "response.failed" | "response.incomplete" | "error")
+	)
+}
 
 fn tool_call_from_item(item: &Value, arguments: String) -> ToolCall {
 	ToolCall {
