@@ -794,10 +794,14 @@ fn test_openai_stream_include_usage_opt_in() {
 // region:    --- Anonymous Auth
 
 fn openai_chat_web_req(auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
+	openai_chat_web_req_for_kind(AdapterKind::OpenAI, auth)
+}
+
+fn openai_chat_web_req_for_kind(kind: AdapterKind, auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
 	use crate::adapter::{Adapter, ServiceType};
 
 	let target = ServiceTarget {
-		model: ModelIden::new(AdapterKind::OpenAI, "some-model"),
+		model: ModelIden::new(kind, "some-model"),
 		auth,
 		endpoint: Endpoint::from_static("https://keyless.example.com/v1/"),
 	};
@@ -831,7 +835,20 @@ fn test_openai_chat_auth_key_sets_authorization_header() -> Result<()> {
 fn test_openai_chat_auth_missing_env_still_fails() {
 	let res = openai_chat_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET"));
 
-	assert!(res.is_err());
+	assert!(matches!(
+		res,
+		Err(crate::Error::Resolver {
+			resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { .. },
+			..
+		})
+	));
+}
+
+#[test]
+fn test_openai_chat_auth_none_still_fails_for_delegating_adapter() {
+	let res = openai_chat_web_req_for_kind(AdapterKind::Groq, AuthData::None);
+
+	assert!(matches!(res, Err(crate::Error::Resolver { .. })));
 }
 
 // endregion: --- Anonymous Auth

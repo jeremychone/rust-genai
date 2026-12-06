@@ -54,11 +54,10 @@ impl Adapter for OpenAIAdapter {
 		chat_req: ChatRequest,
 		chat_options: ChatOptionsSet<'_, '_>,
 	) -> Result<WebRequestData> {
-		// NOTE: The default OpenAI auth is `AuthData::FromEnv`, so `AuthData::None` only reaches this point
-		//       when the caller set it explicitly (e.g., a `ServiceTargetResolver` for a keyless
-		//       OpenAI-compatible endpoint). In that case, omit the `Authorization` header.
+		// NOTE: Only for the OpenAI kind itself, whose default auth is `AuthData::FromEnv`, so `AuthData::None`
+		//       means the caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
 		let options = ToWebRequestDataOptions {
-			allow_no_api_key: true,
+			allow_no_api_key: matches!(target.model.adapter_kind, AdapterKind::OpenAI),
 			..Default::default()
 		};
 		OpenAIAdapter::util_to_web_request_data(target, service_type, chat_req, chat_options, Some(options))
