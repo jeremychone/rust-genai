@@ -227,7 +227,7 @@ impl OpenAIAdapter {
 		}
 
 		// -- Add supported ChatOptions
-		if stream & options_set.capture_usage().unwrap_or(false) {
+		if stream && options_set.include_usage().unwrap_or(false) {
 			payload.x_insert("stream_options", json!({"include_usage": true}))?;
 		}
 
@@ -549,14 +549,24 @@ impl OpenAIAdapter {
 
 				// Tool - For now, support only tool responses
 				ChatRole::Tool => {
+					let mut last_response = None;
 					for part in msg.content {
 						if let ContentPart::ToolResponse(tool_response) = part {
+							last_response = Some(messages.len());
 							messages.push(json!({
 								"role": "tool",
 								"content": tool_response.content,
 								"tool_call_id": tool_response.call_id,
 							}))
 						}
+					}
+					// A string content can't carry a breakpoint: the message's last response
+					// goes as one `text` block, which can.
+					if cache_controlled && let Some(at) = last_response {
+						let content = messages[at]["content"].take();
+						let mut values = vec![json!({"type": "text", "text": content})];
+						apply_chat_cache_breakpoint(model_iden, &mut values, "message")?;
+						messages[at]["content"] = Value::Array(values);
 					}
 
 					// TODO: Probably need to trace/warn that this will be ignored

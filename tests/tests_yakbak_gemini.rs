@@ -20,9 +20,8 @@ async fn test_yakbak_gemini_thinking_stream() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream("gemini-2.5-flash", chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -57,7 +56,7 @@ async fn test_yakbak_gemini_url_context_stream() -> TestResult<()> {
 	)
 	.append_tool(Tool::new("urlContext").with_config(json!({})));
 
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream("gemini-3.7-flash", chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -97,10 +96,7 @@ async fn test_yakbak_gemini_builtin_with_functions() -> TestResult<()> {
 				})),
 		);
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client.exec_chat_stream("gemini-3.7-flash", chat_req, Some(&options)).await?;
 	let extract = extract_stream_end(stream_res.stream).await?;
@@ -150,9 +146,7 @@ async fn test_yakbak_gemini_tool_stream() -> TestResult<()> {
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::High)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client
 		.exec_chat_stream("gemini-3.1-pro-preview", chat_req, Some(&options))
@@ -228,9 +222,7 @@ async fn test_yakbak_gemini_multi_turn_thought_signatures() -> TestResult<()> {
 	})));
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::High)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+		.with_stream_accumulation(true);
 
 	// -- Turns 1 and 2: a sentence, then a call. The first call's result is an error.
 	let tool_results = [

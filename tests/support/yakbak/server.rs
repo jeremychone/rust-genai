@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 type BoxBody = http_body_util::combinators::BoxBody<Bytes, Infallible>;
 
 /// Chunk size for replay responses (matches typical TCP/HTTP chunk boundaries).
-const REPLAY_CHUNK_SIZE: usize = 8192;
+pub const REPLAY_CHUNK_SIZE: usize = 8192;
 
 pub enum Mode {
 	Record { backend_url: String, cassette_dir: PathBuf },

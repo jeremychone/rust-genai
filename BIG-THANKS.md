@@ -4,9 +4,26 @@ A huge thank you to all the contributors. The `genai` crate is so lucky, we only
 
 _If I forgot your PR, feel free to submit a PR_
 
+## v0.8.0 (in Alpha release)
+
+- [ropoctl](https://github.com/ropoctl)
+  - [#403](https://github.com/jeremychone/rust-genai/pull/403) feat(chat): separate stream accumulation from provider opt-ins, and retain response metadata automatically
+
+## v0.7.7 
+
+- [vdavid](https://github.com/vdavid)
+  - [#408](https://github.com/jeremychone/rust-genai/pull/408) fix(webc): keep an SSE event when a `\r\n` is split across two chunks
+  - [#407](https://github.com/jeremychone/rust-genai/pull/407) webc: mark a not-SSE body cut at 4 KiB as `[truncated]`, and report the boxed error in `Error::WebStream`
+- [aldiyen](https://github.com/aldiyen)
+  - [#414](https://github.com/jeremychone/rust-genai/pull/414) fix(vertex): strip the reasoning-effort suffix from the Claude rawPredict URL
+- [wouterdebie](https://github.com/wouterdebie)
+  - [#412](https://github.com/jeremychone/rust-genai/pull/412) fix(openai): honor a cache breakpoint on a tool result
+- [danruif](https://github.com/danruif)
+  - [#409](https://github.com/jeremychone/rust-genai/pull/409) feat(adapter): add Morse OpenAI-compatible adapter
+
 ## v0.7.6 
 
-- [PR406_AUTHOR](https://github.com/PR406_AUTHOR)
+- [vdavid](https://github.com/vdavid)
   - [#406](https://github.com/jeremychone/rust-genai/pull/406) fix(webc): error on a streamed response whose body is not SSE
 - [knowhycodata](https://github.com/knowhycodata)
   - [#405](https://github.com/jeremychone/rust-genai/pull/405) feat(adapter): add LLMTR OpenAI-compatible provider

@@ -151,10 +151,7 @@ fn target(port: u16) -> ServiceTarget {
 async fn stream(request: ChatRequest, events: &[Value]) -> (Option<MessageContent>, Value) {
 	let (port, sent) = serve(sse(events));
 	let client = Client::builder().build().expect("client");
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let response = client
 		.exec_chat_stream(target(port), request, Some(&options))
 		.await

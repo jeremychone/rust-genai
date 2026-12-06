@@ -1,5 +1,25 @@
 `.` minor | `-` Fix | `+` Addition | `^` improvement | `!` Change | `>` Refactor
 
+## 2026-12-03 [v0.8.0-alpha.1](https://github.com/jeremychone/rust-genai/compare/v0.7.7...v0.8.0-alpha.1)
+
+See the [v0.8.0 migration guide](docs/migration/migration-v_0_7_to_0_8.md).
+
+- `!` **chat** - Replace the four stream capture flags with `with_stream_accumulation(true)` to collect text, reasoning, thought signatures, and tool calls in `StreamEnd`. Off by default; live events and raw-body capture are unchanged. Use `with_include_reasoning(true)` and `with_include_usage(true)` to request provider data. (PR #403)
+- `+` **chat** - `StreamEnd` retains provider-supplied usage, stop reason, and response ID even without accumulation. Chat and stream responses capture HTTP headers automatically; `Headers::get` is case-insensitive. (PR #403)
+- `-` **bedrock** - Both auth modes strip reasoning suffixes like `-xhigh` from Converse and ConverseStream URLs. Effort precedence: per-call options, client defaults, then suffix.
+- `!` **bedrock** - Unset `max_tokens` now uses Bedrock defaults for `amazon.*` and OpenAI models instead of 5,000 and 16,384, respectively. Anthropic defaults and Nova high-effort restrictions are unchanged.
+
+## 2026-12-03 [v0.7.7](https://github.com/jeremychone/rust-genai/compare/v0.7.6...v0.7.7)
+
+- `+` New Adapters:
+  - `morse::` - **Morse** - OpenAI-compatible inference API for open-weight models (DeepSeek, GLM, Qwen, Kimi, Gemma and others), only selected by namespace. Uses `MORSE_API_KEY` and `https://inference.trymorse.ai/v1/`; the `vendor/model` ID is preserved and embeddings are unsupported. Adds `AdapterKind::Morse`, so downstream exhaustive matches must be updated. (PR #409)
+- `-` **openai** - A `CacheControl` on a tool message is honored instead of dropped: the message's last tool result is sent as a single text block carrying the `prompt_cache_breakpoint`, on Chat Completions (`content`) and on the Responses API (`output`), so an agent loop can cache up to its latest tool result. A tool message without `CacheControl`, and every model before GPT-5.6, keeps the plain string. (PR #412)
+- `-` **vertex** - A Claude model name with a reasoning-effort suffix (for example `vertex::claude-sonnet-4-6-high`) no longer puts that suffix into the `rawPredict`/`streamRawPredict` URL, where Vertex answered 404; the URL takes the name the body already uses, with the effort sent as `output_config.effort`. The suffix resolution now lives in a shared `resolve_model_name_and_effort`, used by the Anthropic and Vertex adapters. (PR #414)
+- `-` **webc** - A `\r\n` split across two chunks no longer ends an SSE event early: the `\r` that ended a chunk is remembered, and a `\n` opening the next chunk is dropped instead of being read as a second line end. A single-line `data:` stream was unaffected, but an Anthropic-style stream behind a proxy that sends `\r\n` could lose a delta. (PR #408)
+- `^` webc - A body that is not SSE and is cut at the 4 KiB cap now ends with `\n[truncated]`, the retained body is documented as SSE-normalized, and the variant doc says it arrives boxed in `Error::WebStream`. (PR #407)
+- `^` otel - `error.type` looks inside `Error::WebStream` for a boxed genai error, so a streamed `HttpError` reports its status (such as `429`) and `stream_response_not_sse` is reachable, instead of every wrapped failure reading `web_stream`. (PR #407)
+- `+` tests - webc unit tests for a `\r\n` split inside an event, inside the blank line, and with an empty chunk in between; plus not-SSE bodies at exactly the cap, without a `Content-Type`, and garbage after a first event. (PR #407, #408)
+
 ## 2026-11-27 [v0.7.6](https://github.com/jeremychone/rust-genai/compare/v0.7.5...v0.7.6)
 
 - `+` New Adapters:

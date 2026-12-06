@@ -88,18 +88,19 @@ async fn run(options: ChatOptions) -> (String, Option<String>, Option<String>) {
 }
 
 #[tokio::test]
-async fn capture_reasoning_content_alone_keeps_every_thought_part() {
-	let (streamed, reasoning, content) = run(ChatOptions::default().with_capture_reasoning_content(true)).await;
+async fn default_options_do_not_accumulate_deltas() {
+	let (streamed, reasoning, content) = run(ChatOptions::default()).await;
 
 	assert_eq!(streamed, "First thought. Second thought.");
-	assert_eq!(reasoning.as_deref(), Some("First thought. Second thought."));
+	assert_eq!(reasoning, None);
 	assert_eq!(content, None);
 }
 
 #[tokio::test]
-async fn capture_content_alone_does_not_capture_reasoning() {
-	let (_, reasoning, content) = run(ChatOptions::default().with_capture_content(true)).await;
+async fn full_stream_accumulation_keeps_every_thought_part_and_content() {
+	let (streamed, reasoning, content) = run(ChatOptions::default().with_stream_accumulation(true)).await;
 
-	assert_eq!(reasoning, None);
+	assert_eq!(streamed, "First thought. Second thought.");
+	assert_eq!(reasoning.as_deref(), Some("First thought. Second thought."));
 	assert_eq!(content.as_deref(), Some("The answer."));
 }

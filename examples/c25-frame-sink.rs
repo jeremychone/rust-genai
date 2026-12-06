@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	// -- Setup the sink; keep the Arc to read what it accumulated
 	let counter = Arc::new(SearchCounter::default());
 	let sink: Arc<dyn ChatFrameSink> = counter.clone();
-	let options = ChatOptions::default().with_capture_usage(true).with_raw_frame_sink_arc(sink);
+	let options = ChatOptions::default().with_raw_frame_sink_arc(sink);
 
 	let client = Client::new()?;
 	let chat_req = ChatRequest::from_user(question)

@@ -29,8 +29,7 @@ async fn test_yakbak_openai_resp_reasoning_summary_capture() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true);
+		.with_stream_accumulation(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4-mini", chat_req, Some(&options))
@@ -65,9 +64,8 @@ async fn test_yakbak_openai_resp_reasoning_stream() -> TestResult<()> {
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4-mini", chat_req, Some(&options))
@@ -124,10 +122,8 @@ async fn test_yakbak_openai_resp_stream_tools() -> TestResult<()> {
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4-mini", chat_req, Some(&options))
@@ -168,7 +164,7 @@ async fn test_yakbak_openai_resp_utf8_chunking_bug() -> TestResult<()> {
 	let (client, _server) = replay_client("openai_resp", "utf8_chunking_bug").await?;
 
 	let chat_req = ChatRequest::new(vec![ChatMessage::user("Say something in Japanese.")]);
-	let options = ChatOptions::default().with_capture_content(true).with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::o3-mini", chat_req, Some(&options))
@@ -240,8 +236,8 @@ async fn test_yakbak_openai_resp_multi_tool_ordering() -> TestResult<()> {
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4-mini", chat_req, Some(&options))
@@ -307,9 +303,8 @@ async fn test_yakbak_openai_resp_reasoning_stream_completed_empty() -> TestResul
 	]);
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4-mini", chat_req, Some(&options))
@@ -379,8 +374,8 @@ async fn test_yakbak_openai_resp_tools_completed_no_output_field() -> TestResult
 
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("openai_resp::gpt-5.4", chat_req, Some(&options))
@@ -429,9 +424,8 @@ async fn test_yakbak_openai_resp_custom_grammar_tool() -> TestResult<()> {
 	let chat_req = seed_apply_patch_request();
 	let options = ChatOptions::default()
 		.with_reasoning_effort(ReasoningEffort::Low)
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+		.with_stream_accumulation(true)
+		.with_include_usage(true);
 
 	// -- Turn 1: the custom tool call, with the raw grammar-constrained patch
 	let stream_res = client
@@ -545,7 +539,7 @@ async fn check_stream_error(scenario: &str, partial: bool) -> TestResult<()> {
 	for capture in [false, true] {
 		// -- Setup client and stream
 		let (client, _server) = replay_client("openai_resp", scenario).await?;
-		let options = ChatOptions::default().with_capture_content(capture);
+		let options = ChatOptions::default().with_stream_accumulation(capture);
 		let mut stream = client
 			.exec_chat_stream(
 				"openai_resp::gpt-5.4-mini",

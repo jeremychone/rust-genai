@@ -8,9 +8,10 @@
 //! assistant message they belong to.
 //!
 //! This example performs two turns:
-//!   1. Ask a reasoning-triggering question with `reasoning_effort=Medium`
-//!      and `capture_reasoning_content=true` (which causes the adapter
-//!      to set `include: ["reasoning.encrypted_content"]` on the request).
+//!   1. Ask a reasoning-triggering question with `reasoning_effort=Medium`,
+//!      `include_reasoning=true` (which causes the adapter to set
+//!      `include: ["reasoning.encrypted_content"]` on the request), and
+//!      `stream_accumulation=Full`.
 //!   2. Re-send the conversation, attaching the captured
 //!      `ContentPart::ThoughtSignature` parts to the assistant turn.
 //!      The adapter emits each blob as a top-level `type:"reasoning"`
@@ -53,9 +54,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 		.build()?;
 
 	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_usage(true)
-		.with_capture_reasoning_content(true)
+		.with_stream_accumulation(true)
+		.with_include_reasoning(true)
 		.with_reasoning_effort(ReasoningEffort::Medium)
 		// Stable across turns in a session — lets the Responses API
 		// recognise the cacheable prefix even when content hashes shift

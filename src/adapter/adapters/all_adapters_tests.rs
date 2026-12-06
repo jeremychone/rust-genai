@@ -312,6 +312,32 @@ fn test_llmtr_dispatch_preserves_model_and_uses_llmtr_endpoint() -> Result<()> {
 	Ok(())
 }
 
+#[test]
+fn test_morse_dispatch_preserves_model_and_uses_morse_endpoint() -> Result<()> {
+	let kind = AdapterKind::from_model("morse::deepseek/deepseek-v4.1-flash")?;
+	assert_eq!(kind, AdapterKind::Morse);
+	assert_eq!(kind.default_key_env_name(), Some("MORSE_API_KEY"));
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "morse::deepseek/deepseek-v4.1-flash"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+	let request = AdapterDispatcher::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	assert_eq!(request.url, "https://inference.trymorse.ai/v1/chat/completions");
+	assert_eq!(request.payload["model"], "deepseek/deepseek-v4.1-flash");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	Ok(())
+}
+
 // region:    --- DeepSeek
 
 #[test]

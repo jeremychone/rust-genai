@@ -38,10 +38,7 @@ pub async fn run_server_tools_round_trip(
 	model: &str,
 	stream: bool,
 ) -> TestResult<Vec<MessageContent>> {
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true);
+	let options = ChatOptions::default().with_stream_accumulation(true);
 	let mut chat_req = server_tools_request();
 	let mut turns = Vec::new();
 

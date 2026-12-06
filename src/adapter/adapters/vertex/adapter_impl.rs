@@ -1,4 +1,4 @@
-use crate::adapter::adapters::anthropic::AnthropicAdapter;
+use crate::adapter::adapters::anthropic::{AnthropicAdapter, resolve_model_name_and_effort};
 use crate::adapter::adapters::gemini::GeminiAdapter;
 use crate::adapter::adapters::support::get_api_key;
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
@@ -239,14 +239,19 @@ impl VertexAdapter {
 		chat_req: ChatRequest,
 		options_set: ChatOptionsSet<'_, '_>,
 	) -> Result<WebRequestData> {
+		// The URL takes the model name the body would, so an effort suffix the builder strips
+		// is stripped from the URL too.
+		let (_, model_name) = model.model_name.namespace_and_name();
+		let (url_model_name, _) = resolve_model_name_and_effort(model_name, &options_set);
+		let url_model = model.from_name(url_model_name);
+		let url = Self::get_service_url(&url_model, service_type, endpoint)?;
+
 		// Same body as the direct Anthropic adapter (tool_choice, effort, JSON schema, extra_body...).
 		// Vertex Anthropic: model is in URL, not body; anthropic_version goes in body.
 		let mut payload =
 			AnthropicAdapter::build_anthropic_request_payload(&model, service_type, chat_req, options_set)?;
 		payload.x_remove::<Value>("model")?;
 		payload.x_insert("anthropic_version", VERTEX_ANTHROPIC_VERSION)?;
-
-		let url = Self::get_service_url(&model, service_type, endpoint)?;
 
 		Ok(WebRequestData { url, headers, payload })
 	}

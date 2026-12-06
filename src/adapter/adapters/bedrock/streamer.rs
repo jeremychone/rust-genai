@@ -710,7 +710,7 @@ mod tests {
 		));
 		let inner: Pin<Box<dyn Stream<Item = _> + Send>> =
 			Box::pin(futures::stream::iter(vec![Ok(bytes::Bytes::from(bytes))]));
-		let options = crate::chat::ChatOptions::default().with_capture_usage(true);
+		let options = crate::chat::ChatOptions::default();
 		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
 
 		// -- Exec
@@ -799,8 +799,7 @@ mod tests {
 		));
 		let inner: Pin<Box<dyn Stream<Item = _> + Send>> =
 			Box::pin(futures::stream::iter(vec![Ok(bytes::Bytes::from(bytes))]));
-		// Blocks are kept even without `capture_reasoning_content`: they're needed for replay.
-		let options = crate::chat::ChatOptions::default().with_capture_tool_calls(true);
+		let options = crate::chat::ChatOptions::default().with_stream_accumulation(true);
 		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
 
 		// -- Exec

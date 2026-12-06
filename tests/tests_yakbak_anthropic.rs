@@ -31,10 +31,7 @@ async fn test_yakbak_anthropic_tool_stream() -> TestResult<()> {
 		"required": ["city", "country", "unit"],
 	})));
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("anthropic::claude-haiku-4-5", chat_req, Some(&options))
@@ -103,11 +100,7 @@ async fn test_yakbak_anthropic_ping_stream() -> TestResult<()> {
 		ChatMessage::user("Hello"),
 	]);
 
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("anthropic::claude-haiku-4-5", chat_req, Some(&options))
@@ -175,7 +168,7 @@ async fn test_yakbak_anthropic_usage_stream() -> TestResult<()> {
 		ChatMessage::user("Hello"),
 	]);
 
-	let options = ChatOptions::default().with_capture_usage(true);
+	let options = ChatOptions::default().with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("anthropic::claude-haiku-4-5", chat_req, Some(&options))
@@ -206,7 +199,7 @@ async fn test_yakbak_anthropic_usage_cache_stream() -> TestResult<()> {
 		ChatMessage::user("Hello"),
 	]);
 
-	let options = ChatOptions::default().with_capture_usage(true);
+	let options = ChatOptions::default().with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("anthropic::claude-haiku-4-5", chat_req, Some(&options))
@@ -258,7 +251,7 @@ fn thinking_tool_request() -> ChatRequest {
 async fn test_yakbak_anthropic_thinking_stream_without_capture_opt_in_captures_nothing() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "thinking_tool_stream").await?;
 
-	// No capture opt-in: signatures still stream live, but nothing is accumulated.
+	// Default stream_accumulation is None: signatures still stream live, but nothing is accumulated.
 	let options = ChatOptions::default();
 
 	let stream_res = client
@@ -280,11 +273,7 @@ async fn test_yakbak_anthropic_thinking_stream_without_capture_opt_in_captures_n
 #[tokio::test]
 async fn test_yakbak_anthropic_thinking_tool_stream_round_trip_capture() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "thinking_tool_stream").await?;
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 	let initial_request = thinking_tool_request();
 	let continuation_base = initial_request.clone();
 
@@ -370,7 +359,7 @@ async fn test_yakbak_anthropic_usage_cache_creation_stream() -> TestResult<()> {
 		ChatMessage::user("Hello"),
 	]);
 
-	let options = ChatOptions::default().with_capture_usage(true);
+	let options = ChatOptions::default().with_include_usage(true);
 
 	let stream_res = client
 		.exec_chat_stream("anthropic::claude-haiku-4-5", chat_req, Some(&options))
@@ -406,11 +395,7 @@ async fn test_yakbak_anthropic_usage_cache_creation_stream() -> TestResult<()> {
 #[tokio::test]
 async fn test_yakbak_anthropic_adjudication_two_turn_multi_tool_round_trip() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "thinking_adjudication_tool_stream").await?;
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 	let initial_request = ChatRequest::from_user("Adjudicate the public FFmpeg H.264 source candidate.").with_tools([
 		Tool::new("Read"),
 		Tool::new("Grep"),
@@ -554,11 +539,7 @@ async fn test_yakbak_anthropic_adjudication_two_turn_multi_tool_round_trip() -> 
 #[tokio::test]
 async fn test_yakbak_anthropic_thinking_signature_variants_preserve_block_pairs() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "thinking_signature_variants_stream").await?;
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 	let initial_request = thinking_tool_request();
 	let continuation_base = initial_request.clone();
 
@@ -654,11 +635,7 @@ fn part_summary(parts: &[ContentPart]) -> Vec<String> {
 #[tokio::test]
 async fn test_yakbak_anthropic_redacted_thinking_stream_keeps_block_order() -> TestResult<()> {
 	let (client, _server) = replay_client("anthropic", "redacted_thinking_tool_stream").await?;
-	let options = ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true);
+	let options = ChatOptions::default().with_stream_accumulation(true).with_include_usage(true);
 	let initial_request = thinking_tool_request();
 	let continuation_base = initial_request.clone();
 

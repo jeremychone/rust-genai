@@ -34,10 +34,8 @@ fn reasoning_tool_request() -> ChatRequest {
 
 fn reasoning_options() -> ChatOptions {
 	ChatOptions::default()
-		.with_capture_content(true)
-		.with_capture_tool_calls(true)
-		.with_capture_reasoning_content(true)
-		.with_capture_usage(true)
+		.with_stream_accumulation(true)
+		.with_include_usage(true)
 		.with_reasoning_effort(ReasoningEffort::Medium)
 }
 

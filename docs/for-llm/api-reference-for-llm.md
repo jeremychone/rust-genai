@@ -32,7 +32,7 @@ genai (crate root / lib.rs)
 - **ProviderConfig**: Provider-level endpoint/auth overrides for adapter-wide operations such as model listing. Since v0.6.0.
 - **Resolvers**: User hooks to customize model mapping, authentication, and service endpoints.
 - **Bound Adapter**: Optional `Client`/`ClientBuilder` adapter constraint. Since v0.6.0. When set, bare model names route through the bound adapter instead of heuristic inference. Explicit mismatched namespaces or mismatched `ModelIden` values return `AdapterKindMismatch`.
-- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `martllm`, `uberllm`, `llmtr`, `custom`, `xai`.
+- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `martllm`, `uberllm`, `llmtr`, `morse`, `custom`, `xai`.
   - `github_copilot` (since v0.6.0) is a GitHub Models gateway with multi-publisher namespaced models such as `github_copilot::openai/gpt-4.1-mini`, `github_copilot::anthropic/claude-sonnet-4-6`, and `github_copilot::google/gemini-2.5-pro`.
   - `ollama_cloud` (since v0.6.0) is the hosted Ollama Cloud service (`ollama.com`). It uses the same native Ollama protocol as the local `ollama` adapter but authenticates with `Authorization: Bearer $OLLAMA_API_KEY`. Use via the `ollama_cloud::model_name` namespace, for example, `ollama_cloud::gemma3:4b`.
   - `vertex` (since v0.6.0) is Google Vertex AI Model Garden routing for Gemini and Anthropic models via the `vertex::` namespace.
@@ -50,6 +50,7 @@ genai (crate root / lib.rs)
   - `martllm` is the [MartLLM](https://martllm.com) OpenAI-compatible gateway: one API key for text models from many labs (DeepSeek, Claude, GPT, Gemini, Kimi, Qwen and others). Uses `MARTLLM_API_KEY` and endpoint `https://api.martllm.com/v1/`. Select it explicitly with `martllm::deepseek/deepseek-v4-flash`; the `vendor/model` ID is preserved. Embeddings are not supported.
   - `uberllm` is the legacy namespace for MartLLM (formerly UberLLM), kept so existing code keeps working. Uses `UBERLLM_API_KEY` and the same endpoint `https://api.martllm.com/v1/`. New code should use `martllm::`.
   - `llmtr` is the [LLMTR](https://llmtr.com) OpenAI-compatible gateway. Uses `LLMTR_API_KEY` and endpoint `https://llmtr.com/v1/`. Select it explicitly with `llmtr::qwen/qwen3.8-27b-free`; the `vendor/model` ID is preserved.
+  - `morse` is the [Morse](https://trymorse.ai/inference) OpenAI-compatible inference API for open-weight models (DeepSeek, GLM, Qwen, Kimi, Gemma and others), with zero data retention on every model. Uses `MORSE_API_KEY` and endpoint `https://inference.trymorse.ai/v1/`. Select it explicitly with `morse::deepseek/deepseek-v4.1-flash`; the `vendor/model` ID is preserved. Embeddings are not supported.
   - `baidu` (since v0.6.0) is Baidu's OpenAI/Anthropic compatible proxies.
   - `aliyun` (since v0.6.0) is Aliyun's namespace-only OpenAI-compatible service.
   - `qwen_cloud` is the managed Qwen Cloud service at `qwencloud.com`. It uses the international Aliyun-compatible endpoint and requires `QWEN_CLOUD_API_KEY`.
@@ -327,8 +328,10 @@ All fields are `Option<T>` (unset = defer to client default or provider default)
 - `reasoning_effort`: `ReasoningEffort` enum.
 - `verbosity`: `Verbosity` enum (e.g., for GPT-5).
 - `normalize_reasoning_content`: Extract `<think>` blocks into response field.
-- `capture_usage`, `capture_content`, `capture_reasoning_content`, `capture_tool_calls`: (Streaming) Accumulate results in `StreamEnd`.
-- `capture_raw_body`: Capture raw HTTP response body.
+- `include_reasoning`: Instructs supported providers to include reasoning text/summaries/encrypted blobs in the response payload (`false` by default). Since v0.8.0.
+- `include_usage`: Instructs supported providers to include token usage in streaming responses when not returned by default (e.g., OpenAI Chat Completions `stream_options.include_usage`; `false` by default). Since v0.8.0.
+- `stream_accumulation`: `Option<StreamAccumulation>` (`None` by default; `Full` accumulates text, reasoning, thought signatures, and tool calls into `StreamEnd`). Non-chunk metadata (`captured_usage`, `captured_stop_reason`, `captured_response_id`, `captured_response_headers`) is always populated on `StreamEnd`. Since v0.8.0.
+- `capture_raw_body`: Capture raw HTTP response body (non-streaming).
 - `seed`: Deterministic generation.
 - `service_tier`: `Flex`, `Auto`, `Default` (OpenAI).
 - `prompt_cache_key`: OpenAI prompt cache key. Since v0.6.0.
@@ -337,7 +340,7 @@ All fields are `Option<T>` (unset = defer to client default or provider default)
 - `extra_body`: `serde_json::Value` merged into supported provider request bodies as a low-level escape hatch for provider-specific fields. Since v0.6.0. Currently used by OpenAI-compatible chat payloads, including Chat Completions and Responses.
 - `raw_frame_sink`: `Option<Arc<dyn ChatFrameSink>>` to observe raw provider stream frames. Since v0.7.0.
 - `stream_header_timeout`, `stream_read_timeout`: `Option<Duration>` transport bounds for the streamed header phase and each raw body read. Unset means no additional limit and no serialization. Since v0.7.0.
-- **Chainable setters**: `with_temperature(f64)`, `with_max_tokens(u32)`, `with_top_p(f64)`, `with_capture_usage(bool)`, `with_capture_content(bool)`, `with_capture_reasoning_content(bool)`, `with_capture_tool_calls(bool)`, `with_capture_raw_body(bool)`, `with_stop_sequences(vec)`, `with_normalize_reasoning_content(bool)`, `with_response_format(format)`, `with_tool_choice(choice)` (since v0.6.0), `with_reasoning_effort(effort)`, `with_verbosity(v)`, `with_seed(u64)`, `with_service_tier(tier)`, `with_prompt_cache_key(key)` (since v0.6.0), `with_cache_control(cache_control)` (updated in v0.6.0 for chat-level prompt cache control), `with_extra_headers(headers)`, `with_extra_body(value)` (since v0.6.0), `with_raw_frame_sink(sink)` (since v0.7.0), `with_raw_frame_sink_arc(arc)` (since v0.7.0), `with_raw_frame_fn(f)` (since v0.7.0), `with_stream_header_timeout(d)` (since v0.7.0), `with_stream_read_timeout(d)` (since v0.7.0).
+- **Chainable setters**: `with_temperature(f64)`, `with_max_tokens(u32)`, `with_top_p(f64)`, `with_include_reasoning(bool)` (since v0.8.0), `with_include_usage(bool)` (since v0.8.0), `with_stream_accumulation(impl Into<StreamAccumulation>)` (accepts `StreamAccumulation` or `bool`; since v0.8.0), `with_capture_raw_body(bool)`, `with_stop_sequences(vec)`, `with_normalize_reasoning_content(bool)`, `with_response_format(format)`, `with_tool_choice(choice)` (since v0.6.0), `with_reasoning_effort(effort)`, `with_verbosity(v)`, `with_seed(u64)`, `with_service_tier(tier)`, `with_prompt_cache_key(key)` (since v0.6.0), `with_cache_control(cache_control)` (updated in v0.6.0 for chat-level prompt cache control), `with_extra_headers(headers)`, `with_extra_body(value)` (since v0.6.0), `with_raw_frame_sink(sink)` (since v0.7.0), `with_raw_frame_sink_arc(arc)` (since v0.7.0), `with_raw_frame_fn(f)` (since v0.7.0), `with_stream_header_timeout(d)` (since v0.7.0), `with_stream_read_timeout(d)` (since v0.7.0).
 - Deprecated: `with_json_mode(bool)` in favor of `with_response_format(ChatResponseFormat::JsonMode)`.
 
 ### `ChatResponseFormat`
@@ -523,6 +526,7 @@ Provider-agnostic normalized stop reason used by `ChatResponse` and streaming `S
 - `stop_reason`: `Option<StopReason>` with the normalized provider stop reason.
 - `usage`: `Usage`.
 - `captured_raw_body`: `Option<serde_json::Value>` (populated when `ChatOptions.capture_raw_body` is true).
+- `response_headers`: `Option<Headers>` (always populated from HTTP response headers). Since v0.8.0.
 - `response_id`: `Option<String>` for stateful OpenAI Responses continuation. Since v0.6.0.
 - **Getters**: `first_text()`, `into_first_text()`, `texts()`, `into_texts()`, `tool_calls()`, `into_tool_calls()`, `stop_reason()`, `response_id()`, `usage()`, `model_iden()`, `provider_model_iden()`.
 
@@ -553,11 +557,12 @@ Observer for raw provider stream frames, attached with `ChatOptions::with_raw_fr
 
 ### `StreamEnd`
 
-- `captured_usage`: `Option<Usage>`.
+- `captured_usage`: `Option<Usage>` (always populated when returned by the provider).
 - `captured_stop_reason`: `Option<StopReason>`. Since v0.6.0.
-- `captured_content`: `Option<MessageContent>` (text, tools, thoughts; ordering: ThoughtSignature -> Text -> ToolCall).
-- `captured_reasoning_content`: Concatenated reasoning content when `ChatOptions.capture_reasoning_content` is enabled. Updated in v0.6.0 for assistant message handoff via `into_assistant_message_for_tool_use()`.
+- `captured_content`: `Option<MessageContent>` (text, tools, thoughts; ordering: ThoughtSignature -> Text -> ToolCall; populated when `stream_accumulation` is `Full`).
+- `captured_reasoning_content`: Concatenated reasoning content when `ChatOptions.stream_accumulation` is `StreamAccumulation::Full`. Updated in v0.6.0 for assistant message handoff via `into_assistant_message_for_tool_use()`.
 - `captured_response_id`: Response ID for stateful OpenAI Responses continuation. Since v0.6.0.
+- `captured_response_headers`: `Option<Headers>` with the HTTP response headers (always populated on HTTP streams). Since v0.8.0.
 - **Getters**: `captured_first_text()`, `captured_into_first_text()`, `captured_texts()`, `into_texts()`, `captured_tool_calls()`, `captured_into_tool_calls()`, `captured_thought_signatures()`, `captured_into_thought_signatures()`, `captured_content()`, `captured_usage()`, `captured_stop_reason()`, `captured_response_id()`.
 - `into_assistant_message_for_tool_use()`: Returns a `ChatMessage` ready for the next request in a tool-use flow, preserving thought-signature ordering and attaching reasoning via `with_reasoning_content(...)` when present. Since v0.6.0.
 
@@ -636,6 +641,7 @@ Maps a resolved `ModelIden` to another before execution.
 
 Single-value-per-name HTTP header map.
 
+- `get(name)`: Value for a header name (ASCII case-insensitive), as `Option<&str>`. Since v0.7.6.
 - `merge(overlay)`: Merge overlay into self (consumes overlay).
 - `merge_with(&overlay)`: Merge from borrowed overlay.
 - `applied_to(target)`: Apply self on top of target, consuming both.
@@ -652,7 +658,7 @@ Single-value-per-name HTTP header map.
 
 Enum identifying the AI provider adapter.
 
-Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `martllm`, `uberllm`, `llmtr`.
+Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `martllm`, `uberllm`, `llmtr`, `morse`.
 
   - Namespace matches adapter lowercase name (updated in v0.6.0 with namespaces such as `open_router::`, `bedrock_api::`, `bedrock_sigv4::`, `vertex::`, `github_copilot::`, `opencode_go::`, `baidu::`, `aliyun::`, `moonshot::`, `aihubmix::`, and `ollama_cloud::`).
 
@@ -710,6 +716,7 @@ Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `f
   - `martllm::model_name` targets MartLLM's OpenAI-compatible Chat Completions API (e.g., `martllm::deepseek/deepseek-v4-flash`). Embeddings are not supported.
   - `uberllm::model_name` is the legacy MartLLM namespace (formerly UberLLM); same endpoint, reads `UBERLLM_API_KEY`. Embeddings are not supported.
   - `llmtr::model_name` targets LLMTR's OpenAI-compatible Chat Completions API (e.g., `llmtr::qwen/qwen3.8-27b-free`).
+  - `morse::model_name` targets Morse's OpenAI-compatible Chat Completions API (e.g., `morse::deepseek/deepseek-v4.1-flash`). Embeddings are not supported.
 - **Ollama Fallback**: Unrecognized non-namespaced names default to `Ollama` adapter (localhost:11434).
 - **Reasoning Normalization**: Automatic extraction for DeepSeek/Ollama `<think>` blocks when `normalize_reasoning_content` is enabled.
 
@@ -765,6 +772,7 @@ let chat_res = client.exec_chat("genai_1::some-model", chat_req, None).await?;
   - `StreamParse { model_iden, serde_error }`: Stream data parse failure.
   - `WebStream { model_iden, cause, error }`: Web stream error.
   - `HttpError { status, canonical_reason, body, headers }`: HTTP error (streaming path); `headers` carries the failed response headers (e.g., `retry-after`).
+  - `StreamResponseNotSse { status, content_type, body }`: Stream answered with a body that isn't SSE (e.g., a gateway ignoring `stream: true`); `body` keeps up to 4 KiB of it, SSE-normalized, ending in `\n[truncated]` if cut. Arrives boxed in `WebStream`'s `error`.
   - `Resolver { model_iden, resolver_error }`: Resolver error wrapper.
   - `AdapterNotSupported { adapter_kind, feature }`: Feature not supported by adapter.
   - `AdapterKindMismatch { bound, requested, model }`: A client bound to one adapter received a namespaced model or `ModelIden` targeting another adapter. Since v0.6.0.
