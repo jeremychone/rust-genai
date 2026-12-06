@@ -19,19 +19,6 @@ impl OpenCodeGoAdapter {
 	const SESSION_HEADER_NAME: &str = "x-opencode-session";
 }
 
-/// Fallback session id, shared by every request of this process so that routing and prompt caching stay stable.
-static PROCESS_SESSION_ID: LazyLock<String> = LazyLock::new(|| format!("ses_{}", uuid::Uuid::new_v4().simple()));
-
-/// OpenCode Go rejects chat requests without a session id (HTTP 400 `MissingSessionID`).
-/// Use the caller's `prompt_cache_key` (a stable per-conversation value) when set, else the process-wide id.
-/// A caller can still override the header with `ChatOptions::with_extra_headers`.
-fn session_id(options_set: &ChatOptionsSet<'_, '_>) -> String {
-	options_set
-		.prompt_cache_key()
-		.map(str::to_string)
-		.unwrap_or_else(|| PROCESS_SESSION_ID.clone())
-}
-
 // region:    --- OpenCodeGoModelKind
 
 /// Internal enum to dispatch wire format based on model name prefix.
@@ -220,6 +207,24 @@ impl Adapter for OpenCodeGoAdapter {
 		})
 	}
 }
+
+// region:    --- Support
+
+/// Fallback session id, shared by every request of this process so that routing and prompt caching stay stable.
+static PROCESS_SESSION_ID: LazyLock<String> = LazyLock::new(|| format!("ses_{}", uuid::Uuid::new_v4().simple()));
+
+/// OpenCode Go rejects chat requests without a session id (HTTP 400 `MissingSessionID`).
+/// Use the caller's `prompt_cache_key` (a stable per-conversation value) when set, else the process-wide id.
+/// A caller can still override it with a lowercase `x-opencode-session` entry in `ChatOptions::with_extra_headers`
+/// (header names are matched case-sensitively).
+fn session_id(options_set: &ChatOptionsSet<'_, '_>) -> String {
+	options_set
+		.prompt_cache_key()
+		.map(str::to_string)
+		.unwrap_or_else(|| PROCESS_SESSION_ID.clone())
+}
+
+// endregion: --- Support
 
 // region:    --- Tests
 

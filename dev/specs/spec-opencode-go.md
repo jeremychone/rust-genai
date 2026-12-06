@@ -44,6 +44,13 @@ Key auth findings from protocol validation:
 - `anthropic-version` header is NOT required for MiniMax requests.
 - `max_tokens` is NOT required for MiniMax requests.
 
+## Session Header
+
+- `x-opencode-session` is required on chat requests, on both the OpenAI and the MiniMax (Anthropic) paths. Without it the service returns HTTP 400 `MissingSessionID`.
+- Value: the `prompt_cache_key` chat option when set (stable per conversation), else one `ses_<uuid>` id shared by the whole process.
+- A caller can override it with a lowercase `x-opencode-session` entry in `ChatOptions::with_extra_headers`.
+- Embedding and decision requests do not need it. This adapter does not support embeddings.
+
 ## Response Handling
 
 - **OpenAI models**: Delegate to `OpenAIAdapter::to_chat_response()` / `to_chat_stream()`. Standard OpenAI-compatible format with `reasoning_content` field.
