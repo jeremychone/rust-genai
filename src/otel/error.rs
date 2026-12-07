@@ -30,6 +30,7 @@ pub fn error_type(error: &Error) -> String {
 		// -- Output / response shaping
 		Error::NoChatResponse { .. } => "no_chat_response".to_string(),
 		Error::InvalidJsonResponseElement { .. } => "invalid_json_response_element".to_string(),
+		Error::UsageTokensOutOfRange { .. } => "usage_tokens_out_of_range".to_string(),
 		Error::ChatResponseGeneration { .. } => "chat_response_generation".to_string(),
 		Error::ChatResponse { .. } => "chat_response".to_string(),
 

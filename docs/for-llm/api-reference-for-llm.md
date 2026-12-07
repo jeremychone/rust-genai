@@ -759,6 +759,7 @@ let chat_res = client.exec_chat("genai_1::some-model", chat_req, None).await?;
   - `PromptCacheRetentionParsing { actual }`: Failed to parse prompt cache retention.
   - `NoChatResponse { model_iden }`: No response from model.
   - `InvalidJsonResponseElement { info }`: Invalid JSON in response.
+  - `UsageTokensOutOfRange { model_iden, field }`: A usage token count, or a sum of counts, is negative or does not fit in `i32` (Anthropic, Ollama). `exec_chat` returns it unwrapped, without the request payload or response body.
   - `RequiresApiKey { model_iden }`: API key required.
   - `NoAuthResolver { model_iden }`: No auth resolver found.
   - `NoAuthData { model_iden }`: No auth data available.

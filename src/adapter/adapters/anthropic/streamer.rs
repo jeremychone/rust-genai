@@ -1,5 +1,7 @@
 use super::parse_cache_creation_details;
-use crate::adapter::adapters::support::{StreamerCapturedData, StreamerOptions, new_frame_tap};
+use crate::adapter::adapters::support::{
+	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_tokens,
+};
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent, InterStreamThoughtBlock};
 use crate::chat::{
 	ChatOptionsSet, CompletionTokensDetails, CustomPart, PromptTokensDetails, StopReason, ToolCall, Usage,
@@ -417,7 +419,7 @@ impl AnthropicStreamer {
 				return Ok(());
 			};
 
-			merge_usage_snapshot(&mut self.captured_data.usage, usage_value);
+			merge_usage_snapshot(&mut self.captured_data.usage, usage_value, &self.options.model_iden)?;
 		}
 
 		Ok(())
@@ -489,46 +491,48 @@ impl AnthropicStreamer {
 /// Merges one Anthropic `message_start` / `message_delta` usage snapshot into the captured usage.
 ///
 /// Mirrors `AnthropicAdapter::into_usage()` for the non-streaming path.
-fn merge_usage_snapshot(captured: &mut Option<Usage>, mut usage_value: Value) {
+fn merge_usage_snapshot(captured: &mut Option<Usage>, usage_value: Value, model_iden: &ModelIden) -> Result<()> {
 	// -- Capture the eventual input/output tokens
-	let input_tokens = usage_value.x_take::<i32>("input_tokens").ok();
-	let output_tokens = usage_value.x_take::<i32>("output_tokens").ok();
+	let input_tokens = usage_tokens(&usage_value, "input_tokens", model_iden)?;
+	let output_tokens = usage_tokens(&usage_value, "output_tokens", model_iden)?;
 
 	// -- Capture the thinking share of `output_tokens` (`output_tokens_details.thinking_tokens`),
 	// mapped to `completion_tokens_details.reasoning_tokens` like `AnthropicAdapter::into_usage()`.
-	let thinking_tokens = usage_value
-		.get("output_tokens_details")
-		.and_then(|details| details.get("thinking_tokens"))
-		.and_then(Value::as_i64)
-		.map(|tokens| tokens as i32)
-		.filter(|&tokens| tokens > 0);
+	let thinking_tokens = match usage_value.get("output_tokens_details") {
+		Some(details) => usage_tokens(details, "thinking_tokens", model_iden)?,
+		None => None,
+	}
+	.filter(|&tokens| tokens > 0);
 
 	// -- Capture cache tokens.
 	// Standard Anthropic reports them in `message_start` and repeats them in `message_delta`;
 	// some gateways (e.g. Alibaba DashScope / Qwen) report them only in `message_delta`.
 	// NOTE: Anthropic's input_tokens does NOT include cached tokens, so we must add them.
 	// See also: AnthropicAdapter::into_usage() for non-streaming equivalent.
-	let cache_creation: i32 = usage_value.x_get("cache_creation_input_tokens").unwrap_or(0);
-	let cache_read: i32 = usage_value.x_get("cache_read_input_tokens").unwrap_or(0);
+	let cache_creation = usage_tokens(&usage_value, "cache_creation_input_tokens", model_iden)?.unwrap_or(0);
+	let cache_read = usage_tokens(&usage_value, "cache_read_input_tokens", model_iden)?.unwrap_or(0);
 
 	// Parse cache_creation breakdown if present (TTL-specific breakdown)
-	let cache_creation_details = usage_value
-		.x_get::<Value>("cache_creation")
-		.ok()
-		.as_ref()
-		.and_then(parse_cache_creation_details);
+	let cache_creation_details = match usage_value.get("cache_creation") {
+		Some(cache_creation) => parse_cache_creation_details(cache_creation, model_iden)?,
+		None => None,
+	};
 
 	let has_cache = cache_creation > 0 || cache_read > 0 || cache_creation_details.is_some();
 
 	// Nothing to capture from this snapshot, leave `usage` as-is (possibly None).
 	if input_tokens.is_none() && output_tokens.is_none() && thinking_tokens.is_none() && !has_cache {
-		return;
+		return Ok(());
 	}
 
 	let usage = captured.get_or_insert(Usage::default());
 
 	if let Some(input_tokens) = input_tokens {
-		usage.prompt_tokens = Some(input_tokens + cache_creation + cache_read);
+		usage.prompt_tokens = Some(sum_usage_tokens(
+			&[input_tokens, cache_creation, cache_read],
+			"prompt_tokens",
+			model_iden,
+		)?);
 	}
 	// NOTE: Cache tokens without `input_tokens` (gateway shape) are deliberately NOT added
 	// to `prompt_tokens`, since gateway token accounting is provider-specific.
@@ -565,14 +569,22 @@ fn merge_usage_snapshot(captured: &mut Option<Usage>, mut usage_value: Value) {
 			audio_tokens: None,
 		});
 	}
+
+	Ok(())
 }
 
 #[cfg(test)]
 mod tests {
 	use super::{ThinkingBlock, merge_usage_snapshot};
+	use crate::adapter::AdapterKind;
 	use crate::adapter::inter_stream::InterStreamThoughtBlock;
 	use crate::chat::Usage;
+	use crate::{Error, ModelIden, Result};
 	use serde_json::json;
+
+	fn fixture_model_iden() -> ModelIden {
+		ModelIden::new(AdapterKind::Anthropic, "fixture-model")
+	}
 
 	fn signature(start: &str, deltas: &[&str]) -> Option<String> {
 		let mut block = ThinkingBlock::new(None, Some(start.to_string()));
@@ -606,13 +618,15 @@ mod tests {
 	}
 
 	#[test]
-	fn stream_usage_captures_thinking_tokens_as_reasoning_tokens() {
+	fn stream_usage_captures_thinking_tokens_as_reasoning_tokens() -> Result<()> {
+		let model_iden = fixture_model_iden();
 		let mut usage: Option<Usage> = None;
-		merge_usage_snapshot(&mut usage, json!({"input_tokens": 25, "output_tokens": 1}));
+		merge_usage_snapshot(&mut usage, json!({"input_tokens": 25, "output_tokens": 1}), &model_iden)?;
 		merge_usage_snapshot(
 			&mut usage,
 			json!({"output_tokens": 120, "output_tokens_details": {"thinking_tokens": 80}}),
-		);
+			&model_iden,
+		)?;
 
 		let usage = usage.expect("usage");
 		assert_eq!(usage.prompt_tokens, Some(25));
@@ -621,17 +635,48 @@ mod tests {
 			usage.completion_tokens_details.and_then(|details| details.reasoning_tokens),
 			Some(80)
 		);
+		Ok(())
 	}
 
 	#[test]
-	fn stream_usage_without_thinking_tokens_has_no_completion_details() {
+	fn stream_usage_without_thinking_tokens_has_no_completion_details() -> Result<()> {
+		let model_iden = fixture_model_iden();
 		let mut usage: Option<Usage> = None;
-		merge_usage_snapshot(&mut usage, json!({"input_tokens": 25, "output_tokens": 10}));
+		merge_usage_snapshot(
+			&mut usage,
+			json!({"input_tokens": 25, "output_tokens": 10}),
+			&model_iden,
+		)?;
 		merge_usage_snapshot(
 			&mut usage,
 			json!({"output_tokens": 12, "output_tokens_details": {"thinking_tokens": 0}}),
-		);
+			&model_iden,
+		)?;
 
 		assert!(usage.expect("usage").completion_tokens_details.is_none());
+		Ok(())
+	}
+
+	#[test]
+	fn stream_usage_out_of_range_is_an_error() {
+		let cases = [
+			(
+				json!({"input_tokens": i32::MAX - 2, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 2}),
+				"prompt_tokens",
+			),
+			(
+				json!({"input_tokens": 1, "output_tokens": i64::from(i32::MAX) + 1}),
+				"output_tokens",
+			),
+		];
+
+		for (snapshot, expected_field) in cases {
+			let mut usage: Option<Usage> = None;
+			let res = merge_usage_snapshot(&mut usage, snapshot, &fixture_model_iden());
+			assert!(
+				matches!(res, Err(Error::UsageTokensOutOfRange { field, .. }) if field == expected_field),
+				"expected out of range '{expected_field}', got {res:?}"
+			);
+		}
 	}
 }
