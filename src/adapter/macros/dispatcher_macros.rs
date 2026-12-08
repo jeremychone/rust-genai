@@ -204,6 +204,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<IteraCompute Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::Infer => {
+				type A = crate::adapter::adapters::all_adapters::[<Infer Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];

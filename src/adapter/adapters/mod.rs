@@ -11,6 +11,7 @@ pub(super) mod fireworks;
 pub(super) mod gemini;
 pub(super) mod gemini_ix;
 pub(super) mod github_copilot;
+pub(super) mod infer;
 pub(super) mod ollama;
 pub(super) mod ollama_cloud;
 pub(super) mod omlx;
