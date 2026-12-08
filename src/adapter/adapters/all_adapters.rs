@@ -43,6 +43,9 @@ pub use super::zai::ZaiAdapter;
 // -- Omlx (OpenAI protocol with reasoning template extension)
 pub use super::omlx::OmlxAdapter;
 
+// -- Infer (OpenAI protocol, chat models only in the model list)
+pub use super::infer::InferAdapter;
+
 // -- Custom (the genai_n:: special adapter)
 pub use super::custom::CustomAdapter;
 
