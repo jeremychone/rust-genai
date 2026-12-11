@@ -150,6 +150,8 @@ impl Client {
 					chat_res.response_headers = response_headers;
 					Ok(chat_res)
 				}
+				// Kept typed so callers can match it, and without the request payload or response body.
+				Err(err @ Error::UsageTokensOutOfRange { .. }) => Err(err),
 				Err(err) => {
 					let response_body = captured_raw_body.unwrap_or_else(|| {
 						"Raw response not captured. Use the ChatOptions.capturre_raw_body flag to see raw response in this error".into()
@@ -562,5 +564,42 @@ mod tests {
 		assert!(raw_req.contains("x-client-only: from-client"), "raw_req: {raw_req}");
 		assert!(raw_req.contains("x-req-only: from-req"), "raw_req: {raw_req}");
 		assert!(raw_req.contains("x-shared: request"), "raw_req: {raw_req}");
+	}
+
+	#[tokio::test]
+	async fn test_exec_chat_usage_out_of_range_is_typed_error_without_payloads() {
+		let body = serde_json::json!({
+			"model": "claude-sonnet-4-6",
+			"content": [{"type": "text", "text": "response-marker"}],
+			"stop_reason": "end_turn",
+			"usage": {"input_tokens": i32::MAX, "output_tokens": 1}
+		});
+		let port = serve_json(body.to_string(), Arc::new(Mutex::new(String::new())));
+		let target = ServiceTarget {
+			endpoint: Endpoint::from_owned(format!("http://127.0.0.1:{port}/")),
+			auth: AuthData::from_single("test-key"),
+			model: ModelIden::new(AdapterKind::Anthropic, "claude-sonnet-4-6"),
+		};
+		let options = ChatOptions::default().with_capture_raw_body(true);
+		let client = Client::builder().build().expect("client");
+
+		let err = client
+			.exec_chat(target, ChatRequest::from_user("request-marker"), Some(&options))
+			.await
+			.expect_err("usage out of range should fail");
+
+		assert!(
+			matches!(
+				&err,
+				Error::UsageTokensOutOfRange {
+					field: "total_tokens",
+					..
+				}
+			),
+			"got {err:?}"
+		);
+		let message = err.to_string();
+		assert!(!message.contains("request-marker"), "request payload leaked: {message}");
+		assert!(!message.contains("response-marker"), "response body leaked: {message}");
 	}
 }

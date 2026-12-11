@@ -1,14 +1,14 @@
 //! This is support implementation of the Ollama Adapter which can also be called by other Ollama Adapter Variants
 
 use super::OllamaAdapter;
-use crate::Headers;
 use crate::adapter::AdapterKind;
+use crate::adapter::adapters::support::{sum_usage_tokens, usage_tokens};
 use crate::chat::{
 	Binary, BinarySource, ChatRequest, ChatResponseFormat, ContentPart, PromptTokensDetails, Tool, ToolName, Usage,
 };
 use crate::resolver::Endpoint;
 use crate::webc::WebClient;
-use crate::{Error, Result};
+use crate::{Error, Headers, ModelIden, Result};
 use serde_json::{Value, json};
 use value_ext::JsonValueExt;
 
@@ -56,19 +56,19 @@ impl OllamaAdapter {
 		Ok(models)
 	}
 
-	pub(in crate::adapter::adapters) fn into_usage(body: &mut Value) -> Usage {
-		let prompt_tokens = body.x_take::<i32>("prompt_eval_count").ok();
+	pub(in crate::adapter::adapters) fn into_usage(body: &Value, model_iden: &ModelIden) -> Result<Usage> {
+		let prompt_tokens = usage_tokens(body, "prompt_eval_count", model_iden)?;
 		// `prompt_eval_cached_count` is the subset of the prompt tokens served
 		// from the KV cache; `prompt_eval_count` remains the full input count.
 		// Ref: https://docs.ollama.com/api/usage
-		let cached_tokens = body.x_take::<i32>("prompt_eval_cached_count").ok().filter(|v| *v > 0);
-		let completion_tokens = body.x_take::<i32>("eval_count").ok();
+		let cached_tokens = usage_tokens(body, "prompt_eval_cached_count", model_iden)?.filter(|v| *v > 0);
+		let completion_tokens = usage_tokens(body, "eval_count", model_iden)?;
 		let total_tokens = match (prompt_tokens, completion_tokens) {
-			(Some(p), Some(c)) => Some(p + c),
+			(Some(p), Some(c)) => Some(sum_usage_tokens(&[p, c], "total_tokens", model_iden)?),
 			_ => None,
 		};
 
-		Usage {
+		Ok(Usage {
 			prompt_tokens,
 			prompt_tokens_details: cached_tokens.map(|n| PromptTokensDetails {
 				cached_tokens: Some(n),
@@ -77,7 +77,7 @@ impl OllamaAdapter {
 			completion_tokens,
 			total_tokens,
 			..Default::default()
-		}
+		})
 	}
 
 	/// Takes the GenAI ChatMessages and constructs the JSON Messages for Ollama.
@@ -193,10 +193,14 @@ pub(in crate::adapter::adapters) struct OllamaRequestParts {
 mod tests {
 	use super::*;
 
+	fn fixture_model_iden() -> ModelIden {
+		ModelIden::new(AdapterKind::Ollama, "fixture-model")
+	}
+
 	#[test]
-	fn test_into_usage_with_cached_tokens() {
+	fn test_into_usage_with_cached_tokens() -> Result<()> {
 		// -- Setup & Fixtures
-		let mut body = json!({
+		let body = json!({
 			"model": "qwen3",
 			"done": true,
 			"done_reason": "stop",
@@ -206,7 +210,7 @@ mod tests {
 		});
 
 		// -- Exec
-		let usage = OllamaAdapter::into_usage(&mut body);
+		let usage = OllamaAdapter::into_usage(&body, &fixture_model_iden())?;
 
 		// -- Check
 		assert_eq!(
@@ -222,12 +226,13 @@ mod tests {
 		assert_eq!(details.cache_creation_tokens, None);
 		assert!(details.cache_creation_details.is_none());
 		assert_eq!(details.audio_tokens, None);
+		Ok(())
 	}
 
 	#[test]
-	fn test_into_usage_without_cached_field_has_no_details() {
+	fn test_into_usage_without_cached_field_has_no_details() -> Result<()> {
 		// -- Setup & Fixtures
-		let mut body = json!({
+		let body = json!({
 			"model": "qwen3",
 			"done": true,
 			"prompt_eval_count": 21,
@@ -235,7 +240,7 @@ mod tests {
 		});
 
 		// -- Exec
-		let usage = OllamaAdapter::into_usage(&mut body);
+		let usage = OllamaAdapter::into_usage(&body, &fixture_model_iden())?;
 
 		// -- Check
 		assert_eq!(usage.prompt_tokens, Some(21));
@@ -243,13 +248,14 @@ mod tests {
 			usage.prompt_tokens_details.is_none(),
 			"no cached field means no details"
 		);
+		Ok(())
 	}
 
 	#[test]
-	fn test_into_usage_zero_cached_tokens_yields_no_details() {
+	fn test_into_usage_zero_cached_tokens_yields_no_details() -> Result<()> {
 		// -- Setup & Fixtures
 		// A cached count of 0 is normalized away (zero-as-none), like other adapters.
-		let mut body = json!({
+		let body = json!({
 			"model": "qwen3",
 			"done": true,
 			"prompt_eval_count": 21,
@@ -258,7 +264,7 @@ mod tests {
 		});
 
 		// -- Exec
-		let usage = OllamaAdapter::into_usage(&mut body);
+		let usage = OllamaAdapter::into_usage(&body, &fixture_model_iden())?;
 
 		// -- Check
 		assert_eq!(usage.prompt_tokens, Some(21));
@@ -266,6 +272,52 @@ mod tests {
 			usage.prompt_tokens_details.is_none(),
 			"cached count 0 must not produce details"
 		);
+		Ok(())
+	}
+
+	#[test]
+	fn test_into_usage_total_at_i32_max_is_exact() -> Result<()> {
+		// -- Setup & Fixtures
+		let body = json!({"prompt_eval_count": i32::MAX - 1, "prompt_eval_cached_count": 7, "eval_count": 1});
+
+		// -- Exec
+		let usage = OllamaAdapter::into_usage(&body, &fixture_model_iden())?;
+
+		// -- Check
+		assert_eq!(usage.prompt_tokens, Some(i32::MAX - 1));
+		assert_eq!(usage.completion_tokens, Some(1));
+		assert_eq!(usage.total_tokens, Some(i32::MAX));
+		assert_eq!(usage.prompt_tokens_details.and_then(|d| d.cached_tokens), Some(7));
+		Ok(())
+	}
+
+	#[test]
+	fn test_into_usage_out_of_range_is_an_error() {
+		// -- Setup & Fixtures
+		let too_big = i64::from(i32::MAX) + 1;
+		let cases = [
+			(json!({"prompt_eval_count": i32::MAX, "eval_count": 1}), "total_tokens"),
+			(
+				json!({"prompt_eval_count": too_big, "eval_count": 1}),
+				"prompt_eval_count",
+			),
+			(
+				json!({"prompt_eval_count": 1, "prompt_eval_cached_count": too_big}),
+				"prompt_eval_cached_count",
+			),
+			(json!({"prompt_eval_count": 1, "eval_count": too_big}), "eval_count"),
+		];
+
+		for (body, expected_field) in cases {
+			// -- Exec
+			let res = OllamaAdapter::into_usage(&body, &fixture_model_iden());
+
+			// -- Check
+			assert!(
+				matches!(res, Err(Error::UsageTokensOutOfRange { field, .. }) if field == expected_field),
+				"expected out of range '{expected_field}' for {body}, got {res:?}"
+			);
+		}
 	}
 
 	#[test]

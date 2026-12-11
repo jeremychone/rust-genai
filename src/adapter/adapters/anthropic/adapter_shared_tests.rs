@@ -752,47 +752,45 @@ fn test_anthropic_control_to_json_ephemeral_24h() {
 }
 
 #[test]
-fn test_anthropic_parse_cache_creation_details_with_both_ttls() {
+fn test_anthropic_parse_cache_creation_details_with_both_ttls() -> Result<()> {
 	let cache_creation = json!({
 		"ephemeral_5m_input_tokens": 456,
 		"ephemeral_1h_input_tokens": 100
 	});
-	let result = parse_cache_creation_details(&cache_creation);
-	assert!(result.is_some());
-	let details = result.unwrap();
+	let details = parse_cache_creation_details(&cache_creation, &fixture_model_iden())?.ok_or("details expected")?;
 	assert_eq!(details.ephemeral_5m_tokens, Some(456));
 	assert_eq!(details.ephemeral_1h_tokens, Some(100));
+	Ok(())
 }
 
 #[test]
-fn test_anthropic_parse_cache_creation_details_with_5m_only() {
+fn test_anthropic_parse_cache_creation_details_with_5m_only() -> Result<()> {
 	let cache_creation = json!({
 		"ephemeral_5m_input_tokens": 456
 	});
-	let result = parse_cache_creation_details(&cache_creation);
-	assert!(result.is_some());
-	let details = result.unwrap();
+	let details = parse_cache_creation_details(&cache_creation, &fixture_model_iden())?.ok_or("details expected")?;
 	assert_eq!(details.ephemeral_5m_tokens, Some(456));
 	assert_eq!(details.ephemeral_1h_tokens, None);
+	Ok(())
 }
 
 #[test]
-fn test_anthropic_parse_cache_creation_details_with_1h_only() {
+fn test_anthropic_parse_cache_creation_details_with_1h_only() -> Result<()> {
 	let cache_creation = json!({
 		"ephemeral_1h_input_tokens": 100
 	});
-	let result = parse_cache_creation_details(&cache_creation);
-	assert!(result.is_some());
-	let details = result.unwrap();
+	let details = parse_cache_creation_details(&cache_creation, &fixture_model_iden())?.ok_or("details expected")?;
 	assert_eq!(details.ephemeral_5m_tokens, None);
 	assert_eq!(details.ephemeral_1h_tokens, Some(100));
+	Ok(())
 }
 
 #[test]
-fn test_anthropic_parse_cache_creation_details_empty() {
+fn test_anthropic_parse_cache_creation_details_empty() -> Result<()> {
 	let cache_creation = json!({});
-	let result = parse_cache_creation_details(&cache_creation);
+	let result = parse_cache_creation_details(&cache_creation, &fixture_model_iden())?;
 	assert!(result.is_none());
+	Ok(())
 }
 
 #[test]
@@ -1048,6 +1046,10 @@ fn test_anthropic_adapter_protected_reasoning_suffix_is_retained() -> Result<()>
 
 // region:    --- Support
 
+fn fixture_model_iden() -> ModelIden {
+	ModelIden::new(AdapterKind::Anthropic, "fixture-model")
+}
+
 #[test]
 fn test_anthropic_cache_control_parts_empty_is_noop() -> Result<()> {
 	let parts = apply_cache_control_to_parts(Some(&CacheControl::Ephemeral), Vec::new());
@@ -1251,3 +1253,98 @@ fn test_adaptive_thinking_display_summarized_requires_include_reasoning() {
 		json!({"type": "adaptive", "display": "summarized"})
 	);
 }
+
+// region:    --- Usage Range
+
+fn usage_response(usage: Value) -> crate::Result<ChatResponse> {
+	AnthropicAdapter::build_chat_response(
+		fixture_model_iden(),
+		WebResponse {
+			status: StatusCode::OK,
+			body: json!({
+				"model": "fixture-model",
+				"content": [{"type": "text", "text": "ok"}],
+				"stop_reason": "end_turn",
+				"usage": usage
+			}),
+		},
+	)
+}
+
+#[test]
+fn test_non_stream_usage_totals_at_i32_max_are_exact() -> Result<()> {
+	let usage = usage_response(json!({
+		"input_tokens": i32::MAX - 10,
+		"cache_creation_input_tokens": 3,
+		"cache_read_input_tokens": 4,
+		"output_tokens": 3
+	}))?
+	.usage;
+
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX - 3));
+	assert_eq!(usage.completion_tokens, Some(3));
+	assert_eq!(usage.total_tokens, Some(i32::MAX));
+	let details = usage.prompt_tokens_details.ok_or("cache details expected")?;
+	assert_eq!(details.cache_creation_tokens, Some(3));
+	assert_eq!(details.cached_tokens, Some(4));
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_out_of_range_is_an_error() {
+	let too_big = i64::from(i32::MAX) + 1;
+	let cases = [
+		(
+			json!({"input_tokens": i32::MAX - 2, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 2}),
+			"prompt_tokens",
+		),
+		(json!({"input_tokens": i32::MAX, "output_tokens": 1}), "total_tokens"),
+		(json!({"input_tokens": too_big}), "input_tokens"),
+		(
+			json!({"input_tokens": 1, "cache_creation_input_tokens": too_big}),
+			"cache_creation_input_tokens",
+		),
+		(
+			json!({"input_tokens": 1, "cache_read_input_tokens": too_big}),
+			"cache_read_input_tokens",
+		),
+		(json!({"input_tokens": 1, "output_tokens": too_big}), "output_tokens"),
+		(
+			json!({"input_tokens": 1, "output_tokens": 2, "output_tokens_details": {"thinking_tokens": too_big}}),
+			"thinking_tokens",
+		),
+		(
+			json!({"input_tokens": 1, "cache_creation": {"ephemeral_1h_input_tokens": too_big}}),
+			"ephemeral_1h_input_tokens",
+		),
+		(json!({"input_tokens": 1, "output_tokens": u64::MAX}), "output_tokens"),
+		(json!({"input_tokens": -1, "output_tokens": 2}), "input_tokens"),
+	];
+
+	for (usage, expected_field) in cases {
+		let res = usage_response(usage.clone());
+		assert!(
+			matches!(res, Err(crate::Error::UsageTokensOutOfRange { field, .. }) if field == expected_field),
+			"expected out of range '{expected_field}' for {usage}, got {res:?}"
+		);
+	}
+}
+
+#[test]
+fn test_non_stream_usage_non_integer_counts_read_as_absent() -> Result<()> {
+	// Same as before range checks: a count that is not an integer reads as absent (0 here).
+	let usage = usage_response(json!({
+		"input_tokens": "10",
+		"cache_read_input_tokens": null,
+		"output_tokens": 2.5
+	}))?
+	.usage;
+
+	assert_eq!(usage.prompt_tokens, Some(0));
+	assert_eq!(usage.completion_tokens, Some(0));
+	assert_eq!(usage.total_tokens, Some(0));
+	assert!(usage.prompt_tokens_details.is_none());
+	Ok(())
+}
+
+// endregion: --- Usage Range
