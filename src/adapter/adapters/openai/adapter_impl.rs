@@ -1,4 +1,4 @@
-use super::OpenAIStreamer;
+use super::{OpenAIStreamer, ToWebRequestDataOptions};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
 	ChatOptionsSet, ChatRequest, ChatResponse, ChatStream, ChatStreamResponse, ContentPart, MessageContent, StopReason,
@@ -54,7 +54,13 @@ impl Adapter for OpenAIAdapter {
 		chat_req: ChatRequest,
 		chat_options: ChatOptionsSet<'_, '_>,
 	) -> Result<WebRequestData> {
-		OpenAIAdapter::util_to_web_request_data(target, service_type, chat_req, chat_options, None)
+		// NOTE: Only for the OpenAI kind itself, whose default auth is `AuthData::FromEnv`, so `AuthData::None`
+		//       means the caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
+		let options = ToWebRequestDataOptions {
+			allow_no_api_key: matches!(target.model.adapter_kind, AdapterKind::OpenAI),
+			..Default::default()
+		};
+		OpenAIAdapter::util_to_web_request_data(target, service_type, chat_req, chat_options, Some(options))
 	}
 
 	fn to_chat_response(

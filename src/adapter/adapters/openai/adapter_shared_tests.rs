@@ -790,3 +790,76 @@ fn test_openai_stream_include_usage_opt_in() {
 	let with_usage = build(ChatOptions::default().with_include_usage(true));
 	assert_eq!(with_usage["stream_options"], json!({"include_usage": true}));
 }
+
+// region:    --- Anonymous Auth
+
+fn openai_chat_web_req(auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
+	openai_chat_web_req_for_kind(AdapterKind::OpenAI, auth)
+}
+
+fn openai_chat_web_req_for_kind(kind: AdapterKind, auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
+	use crate::adapter::{Adapter, ServiceType};
+
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "some-model"),
+		auth,
+		endpoint: Endpoint::from_static("https://keyless.example.com/v1/"),
+	};
+	OpenAIAdapter::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)
+}
+
+#[test]
+fn test_openai_chat_auth_none_omits_authorization_header() -> Result<()> {
+	let web_req = openai_chat_web_req(AuthData::None)?;
+
+	assert!(web_req.headers.get("Authorization").is_none());
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_chat_auth_key_sets_authorization_header() -> Result<()> {
+	let web_req = openai_chat_web_req(AuthData::from_single("test-key"))?;
+
+	assert_eq!(web_req.headers.get("Authorization"), Some("Bearer test-key"));
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_chat_auth_missing_env_still_fails() {
+	let res = openai_chat_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET"));
+
+	assert!(matches!(
+		res,
+		Err(crate::Error::Resolver {
+			resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { .. },
+			..
+		})
+	));
+}
+
+#[test]
+fn test_openai_chat_auth_none_still_fails_for_delegating_adapter() {
+	for kind in [AdapterKind::Groq, AdapterKind::Custom(0)] {
+		let res = openai_chat_web_req_for_kind(kind, AuthData::None);
+
+		assert!(
+			matches!(
+				res,
+				Err(crate::Error::Resolver {
+					resolver_error: crate::resolver::Error::ResolverAuthDataNotSingleValue,
+					..
+				})
+			),
+			"{kind:?} must still require a key"
+		);
+	}
+}
+
+// endregion: --- Anonymous Auth
