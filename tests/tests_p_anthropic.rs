@@ -26,6 +26,20 @@ async fn test_chat_reasoning_ok() -> TestResult<()> {
 		.await
 }
 
+/// Haiku 5.5 thinks by default; `Zero` sends `thinking.type: disabled`.
+#[tokio::test]
+#[serial(anthropic)]
+async fn test_chat_reasoning_zero_disabled_ok() -> TestResult<()> {
+	common_tests::common_test_chat_reasoning_ok(MODEL_THINKING, ReasoningEffort::Zero, None).await
+}
+
+/// Sonnet 5.5 rejects `disabled`; `Zero` sends `thinking.type: between_tools`.
+#[tokio::test]
+#[serial(anthropic)]
+async fn test_chat_reasoning_zero_between_tools_ok() -> TestResult<()> {
+	common_tests::common_test_chat_reasoning_ok(MODEL_NS, ReasoningEffort::Zero, None).await
+}
+
 #[tokio::test]
 #[serial(anthropic)]
 async fn test_chat_namespaced_ok() -> TestResult<()> {
