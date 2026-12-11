@@ -863,3 +863,37 @@ fn test_openai_chat_auth_none_still_fails_for_delegating_adapter() {
 }
 
 // endregion: --- Anonymous Auth
+
+#[test]
+fn test_input_audio_format_normalizes_content_type() -> Result<()> {
+	// -- Setup & Fixtures
+	let cases = [
+		("audio/wav", "wav"),
+		("audio/mpeg", "mp3"),
+		("audio/mp3", "mp3"),
+		("audio/x-wav", "wav"),
+		("audio/vnd.wave", "wav"),
+		("Audio/MPEG", "mp3"),
+		(" audio/wav ", "wav"),
+		("audio/wav; codecs=1", "wav"),
+	];
+
+	for (content_type, expected) in cases {
+		let msg = ChatMessage::user(MessageContent::from_parts(vec![ContentPart::from_binary_base64(
+			content_type,
+			"AAAA",
+			None,
+		)]));
+
+		// -- Exec
+		let parts = OpenAIAdapter::into_openai_request_parts(&test_model(), ChatRequest::new(vec![msg]), None)?;
+
+		// -- Check
+		assert_eq!(
+			parts.messages[0]["content"][0]["input_audio"]["format"], expected,
+			"for {content_type:?}"
+		);
+	}
+
+	Ok(())
+}

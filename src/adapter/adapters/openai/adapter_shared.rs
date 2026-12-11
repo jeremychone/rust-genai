@@ -415,11 +415,7 @@ impl OpenAIAdapter {
 												);
 											}
 											BinarySource::Base64(content) => {
-												let mut format =
-													binary.content_type.split('/').next_back().unwrap_or("");
-												if format == "mpeg" {
-													format = "mp3";
-												}
+												let format = openai_audio_format(&binary.content_type);
 												values.push(json!({
 													"type": "input_audio",
 													"input_audio": {
@@ -697,6 +693,22 @@ fn apply_chat_cache_breakpoint(_model_iden: &ModelIden, content: &mut [Value], _
 
 	content_block.x_insert("prompt_cache_breakpoint", json!({"mode": "explicit"}))?;
 	Ok(())
+}
+
+/// The `input_audio.format` for an audio content type: OpenAI accepts `wav` and `mp3`.
+///
+/// `Binary::is_audio` ignores case and surrounding whitespace, so this does too, and it drops any
+/// media type parameters (`audio/wav; codecs=1`). The MPEG spellings of MP3 and the `x-`/`vnd.`
+/// spellings of WAV map to the names OpenAI expects.
+fn openai_audio_format(content_type: &str) -> String {
+	let media_type = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+	let subtype = media_type.rsplit('/').next().unwrap_or("");
+	match subtype {
+		"mpeg" | "mpeg3" | "x-mpeg-3" | "x-mp3" => "mp3",
+		"x-wav" | "wave" | "x-pn-wav" | "vnd.wave" => "wav",
+		other => other,
+	}
+	.to_string()
 }
 
 // endregion: --- Support
