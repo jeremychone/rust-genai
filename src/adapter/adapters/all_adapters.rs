@@ -316,6 +316,16 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
+// -- Atlara
+pub struct AtlaraAdapter;
+impl_pass_through_adapter!(
+	name: AtlaraAdapter,
+	kind: AdapterKind::Atlara,
+	key_env: Some("ATLARA_API_KEY"),
+	endpoint: "https://api.atlara.ai/v1/",
+	delegate: OpenAIAdapter,
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(

@@ -32,7 +32,7 @@ genai (crate root / lib.rs)
 - **ProviderConfig**: Provider-level endpoint/auth overrides for adapter-wide operations such as model listing. Since v0.6.0.
 - **Resolvers**: User hooks to customize model mapping, authentication, and service endpoints.
 - **Bound Adapter**: Optional `Client`/`ClientBuilder` adapter constraint. Since v0.6.0. When set, bare model names route through the bound adapter instead of heuristic inference. Explicit mismatched namespaces or mismatched `ModelIden` values return `AdapterKindMismatch`.
-- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `custom`, `xai`.
+- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `custom`, `xai`.
   - `github_copilot` (since v0.6.0) is a GitHub Models gateway with multi-publisher namespaced models such as `github_copilot::openai/gpt-4.1-mini`, `github_copilot::anthropic/claude-sonnet-4-6`, and `github_copilot::google/gemini-2.5-pro`.
   - `ollama_cloud` (since v0.6.0) is the hosted Ollama Cloud service (`ollama.com`). It uses the same native Ollama protocol as the local `ollama` adapter but authenticates with `Authorization: Bearer $OLLAMA_API_KEY`. Use via the `ollama_cloud::model_name` namespace, for example, `ollama_cloud::gemma3:4b`.
   - `vertex` (since v0.6.0) is Google Vertex AI Model Garden routing for Gemini and Anthropic models via the `vertex::` namespace.
@@ -51,6 +51,7 @@ genai (crate root / lib.rs)
   - `llmtr` is the [LLMTR](https://llmtr.com) OpenAI-compatible gateway. Uses `LLMTR_API_KEY` and endpoint `https://llmtr.com/v1/`. Select it explicitly with `llmtr::qwen/qwen3.8-27b-free`; the `vendor/model` ID is preserved.
   - `morse` is the [Morse](https://trymorse.ai/inference) OpenAI-compatible inference API for open-weight models (DeepSeek, GLM, Qwen, Kimi, Gemma and others), with zero data retention on every model. Uses `MORSE_API_KEY` and endpoint `https://inference.trymorse.ai/v1/`. Select it explicitly with `morse::deepseek/deepseek-v4.1-flash`; the `vendor/model` ID is preserved. Embeddings are not supported.
   - `impact_relay` is the [Impact Relay](https://impact-relay.com) OpenAI-compatible gateway. Uses `IMPACT_RELAY_API_KEY` and endpoint `https://api.impact-relay.com/v1/`. Select it explicitly with `impact_relay::qwen3.8-27b-free`; the model ID is preserved.
+  - `atlara` is the [Atlara](https://atlara.ai) local-first, OpenAI-compatible AI API: the Atlara desktop app runs open models on your own computer, and the same API serves them in the cloud. Uses `ATLARA_API_KEY` and endpoint `https://api.atlara.ai/v1/`. Select it explicitly with `atlara::DeepSeek-V4.1-Flash`; the model ID is preserved (IDs are case-sensitive).
   - `baidu` (since v0.6.0) is Baidu's OpenAI/Anthropic compatible proxies.
   - `aliyun` (since v0.6.0) is Aliyun's namespace-only OpenAI-compatible service.
   - `qwen_cloud` is the managed Qwen Cloud service at `qwencloud.com`. It uses the international Aliyun-compatible endpoint and requires `QWEN_CLOUD_API_KEY`.
@@ -658,7 +659,7 @@ Single-value-per-name HTTP header map.
 
 Enum identifying the AI provider adapter.
 
-Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`.
+Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`.
 
   - Namespace matches adapter lowercase name (updated in v0.6.0 with namespaces such as `open_router::`, `bedrock_api::`, `bedrock_sigv4::`, `vertex::`, `github_copilot::`, `opencode_go::`, `baidu::`, `aliyun::`, `moonshot::`, `aihubmix::`, and `ollama_cloud::`).
 
@@ -717,6 +718,7 @@ Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `f
   - `llmtr::model_name` targets LLMTR's OpenAI-compatible Chat Completions API (e.g., `llmtr::qwen/qwen3.8-27b-free`).
   - `morse::model_name` targets Morse's OpenAI-compatible Chat Completions API (e.g., `morse::deepseek/deepseek-v4.1-flash`). Embeddings are not supported.
   - `impact_relay::model_name` targets Impact Relay's OpenAI-compatible Chat Completions API (e.g., `impact_relay::qwen3.8-27b-free`).
+  - `atlara::model_name` targets Atlara's OpenAI-compatible Chat Completions API (e.g., `atlara::DeepSeek-V4.1-Flash`).
 - **Ollama Fallback**: Unrecognized non-namespaced names default to `Ollama` adapter (localhost:11434).
 - **Reasoning Normalization**: Automatic extraction for DeepSeek/Ollama `<think>` blocks when `normalize_reasoning_content` is enabled.
 

@@ -180,6 +180,10 @@ pub enum AdapterKind {
 	/// Example: `impact_relay::qwen3.8-27b-free`. Website: <https://impact-relay.com>.
 	/// Uses `IMPACT_RELAY_API_KEY`.
 	ImpactRelay,
+	/// Atlara: local-first, OpenAI-compatible AI API, selected via the `atlara::` namespace.
+	/// Example: `atlara::DeepSeek-V4.1-Flash`. Website: <https://atlara.ai>.
+	/// Uses `ATLARA_API_KEY`.
+	Atlara,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -239,6 +243,7 @@ adapter_kind_str_maps! {
 	Llmtr              => "Llmtr",              "llmtr",               adapters::all_adapters::LlmtrAdapter;
 	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
 	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
+	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
