@@ -66,7 +66,7 @@ futures = "0.3"
 # -- Json
 serde = { version = "1", features = ["derive", "rc"] } # Opted to rc for Arc<T> serialization
 serde_json = { version = "1", features = ["preserve_order"] }
-serde_with = "3"
+serde_with = { version = "3", default-features = false, features = ["macros"] }
 # -- Web
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "gzip", "charset", "http2"] }
 bytes = "1.6"
