@@ -176,6 +176,10 @@ pub enum AdapterKind {
 	/// Uses `MORSE_API_KEY`. Embeddings are not supported.
 	Morse,
 
+	/// Impact Relay: OpenAI-compatible gateway for models from many labs, selected via the `impact_relay::` namespace.
+	/// Example: `impact_relay::qwen3.8-27b-free`. Website: <https://impact-relay.com>.
+	/// Uses `IMPACT_RELAY_API_KEY`.
+	ImpactRelay,
 	/// Atlara: local-first, OpenAI-compatible AI API, selected via the `atlara::` namespace.
 	/// Example: `atlara::DeepSeek-V4.1-Flash`. Website: <https://atlara.ai>.
 	/// Uses `ATLARA_API_KEY`.
@@ -238,6 +242,7 @@ adapter_kind_str_maps! {
 	UberLlm            => "UberLlm",            "uberllm",             adapters::all_adapters::UberLlmAdapter;
 	Llmtr              => "Llmtr",              "llmtr",               adapters::all_adapters::LlmtrAdapter;
 	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
+	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }

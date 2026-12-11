@@ -303,6 +303,32 @@ fn test_morse_dispatch_preserves_model_and_uses_morse_endpoint() -> Result<()> {
 }
 
 #[test]
+fn test_impact_relay_dispatch_preserves_model_and_uses_impact_relay_endpoint() -> Result<()> {
+	let kind = AdapterKind::from_model("impact_relay::qwen3.8-27b-free")?;
+	assert_eq!(kind, AdapterKind::ImpactRelay);
+	assert_eq!(kind.default_key_env_name(), Some("IMPACT_RELAY_API_KEY"));
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "impact_relay::qwen3.8-27b-free"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+	let request = AdapterDispatcher::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	assert_eq!(request.url, "https://api.impact-relay.com/v1/chat/completions");
+	assert_eq!(request.payload["model"], "qwen3.8-27b-free");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	Ok(())
+}
+
+#[test]
 fn test_atlara_dispatch_preserves_model_and_uses_atlara_endpoint() -> Result<()> {
 	let kind = AdapterKind::from_model("atlara::DeepSeek-V4.1-Flash")?;
 	assert_eq!(kind, AdapterKind::Atlara);

@@ -306,6 +306,16 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- Impact Relay
+pub struct ImpactRelayAdapter;
+impl_pass_through_adapter!(
+	name: ImpactRelayAdapter,
+	kind: AdapterKind::ImpactRelay,
+	key_env: Some("IMPACT_RELAY_API_KEY"),
+	endpoint: "https://api.impact-relay.com/v1/",
+	delegate: OpenAIAdapter,
+);
+
 // -- Atlara
 pub struct AtlaraAdapter;
 impl_pass_through_adapter!(
