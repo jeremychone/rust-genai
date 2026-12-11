@@ -18,6 +18,9 @@ pub struct OpenAIRespStreamer {
 	// -- Set by the poll_next
 	/// Flag to prevent polling the EventSource after a MessageStop event
 	done: bool,
+	/// Set when the stream said it ended without a readable terminal event: a `[DONE]` frame (sent by some
+	/// Responses-compatible endpoints) or a `response.completed` / `response.incomplete` frame that failed to parse.
+	saw_end_marker: bool,
 	captured_data: StreamerCapturedData,
 
 	in_progress_tool_calls: BTreeMap<usize, ToolCall>,
@@ -128,6 +131,7 @@ impl OpenAIRespStreamer {
 		Self {
 			inner: inner.with_frame_tap(frame_tap),
 			done: false,
+			saw_end_marker: false,
 			options: StreamerOptions::new(model_iden, options_set),
 			captured_data: Default::default(),
 			in_progress_tool_calls: BTreeMap::new(),
@@ -249,6 +253,24 @@ impl futures::Stream for OpenAIRespStreamer {
 					let stream_event: RespStreamEvent = match serde_json::from_str(&message.data) {
 						Ok(stream_event) => stream_event,
 						Err(serde_error) => {
+							if message.data.trim() == "[DONE]" {
+								self.saw_end_marker = true;
+								continue;
+							}
+							match terminal_frame_type(&message.data).as_deref() {
+								// An unreadable failure must not pass as a clean finish.
+								Some("response.failed") => {
+									self.done = true;
+									return Poll::Ready(Some(Err(Error::StreamParse {
+										model_iden: self.options.model_iden.clone(),
+										serde_error,
+									})));
+								}
+								// The frame says the answer ended, so the text and tool calls gathered are kept (some compatible
+								// backends leave required fields out of it).
+								Some("response.completed" | "response.incomplete") => self.saw_end_marker = true,
+								_ => {}
+							}
 							// If we are in debug, we might want to know about this
 							tracing::warn!(
 								"OpenAIRespStreamer - fail to parse event (skipping). Cause: {serde_error}. Data: {}",
@@ -474,6 +496,7 @@ impl futures::Stream for OpenAIRespStreamer {
 					}
 				}
 				Some(Err(err)) => {
+					self.done = true;
 					tracing::error!("Error: {}", err);
 					return Poll::Ready(Some(Err(Error::WebStream {
 						model_iden: self.options.model_iden.clone(),
@@ -484,6 +507,17 @@ impl futures::Stream for OpenAIRespStreamer {
 				None => {
 					if !self.done {
 						self.done = true;
+						// The stream closed with no terminal event, so the answer may be cut. Only an end marker excuses it.
+						if !self.saw_end_marker {
+							return Poll::Ready(Some(Err(Error::StreamParse {
+								model_iden: self.options.model_iden.clone(),
+								serde_error: serde::de::Error::custom(
+									"stream ended before a terminal event (response.completed, response.failed, response.incomplete or error)",
+								),
+							})));
+						}
+						// No terminal frame to read the output from, so keep the tool calls that streamed.
+						self.capture_tool_calls(&[]);
 						let inter_stream_end = InterStreamEnd {
 							captured_usage: self.captured_data.usage.take(),
 							captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
@@ -506,6 +540,13 @@ impl futures::Stream for OpenAIRespStreamer {
 }
 
 // region:    --- Support
+
+/// The `type` of a raw frame, when it is one of the events that end a Responses stream.
+fn terminal_frame_type(data: &str) -> Option<String> {
+	let value: Value = serde_json::from_str(data).ok()?;
+	let typ = value.get("type").and_then(Value::as_str)?;
+	matches!(typ, "response.completed" | "response.failed" | "response.incomplete").then(|| typ.to_string())
+}
 
 fn tool_call_from_item(item: &Value, arguments: String) -> ToolCall {
 	ToolCall {
