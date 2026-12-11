@@ -1,5 +1,23 @@
 `.` minor | `-` Fix | `+` Addition | `^` improvement | `!` Change | `>` Refactor
 
+## 2026-12-11 [v0.8.0-alpha.2](https://github.com/jeremychone/rust-genai/compare/v0.8.0-alpha.1...v0.8.0-alpha.2)
+
+- `+` New Adapters:
+  - `atlara::` - **Atlara** - local-first, OpenAI-compatible API for open models running on your own computer or in the cloud. Uses `ATLARA_API_KEY` and `https://api.atlara.ai/v1/`; the model ID is preserved and case-sensitive. Adds `AdapterKind::Atlara`, so downstream exhaustive matches must be updated. (PR #433)
+  - `impact_relay::` - **Impact Relay** - OpenAI-compatible gateway, only selected by namespace. Uses `IMPACT_RELAY_API_KEY` and `https://api.impact-relay.com/v1/`; the model ID is preserved. Adds `AdapterKind::ImpactRelay`, so downstream exhaustive matches must be updated. (PR #423)
+
+- `-` **anthropic** - `ReasoningEffort::Zero` sends each Claude model the `thinking` opt-out it accepts, instead of a `disabled` value some models reject with a 400: Opus 5, Sonnet 5 and Haiku 5.5 take `{"type": "disabled"}`, Sonnet 5.5 takes `{"type": "between_tools"}`, and Opus 5.5, Fable, Mythos and any newer release keep their default (no `thinking` field). Bedrock Converse applies the same per-model opt-out in `additionalModelRequestFields`. (PR #416)
+
+- `-` **bedrock** - SigV4 signs the `host` header with a non-default port, as reqwest sends it, so `http://localhost:4566` signs `host: localhost:4566` and the recomputed signature matches. Default ports are omitted and IPv6 literals keep their brackets. (PR #427)
+
+- `-` **ollama** - A tool message with several `ToolResponse` parts, the usual result of parallel tool calls, now sends one `tool` message per result on the native `/api/chat` protocol, instead of each response overwriting the previous one. Ollama Cloud shares the builder, so it gets the fix too. (PR #419)
+
+- `+` **openai** - An OpenAI-compatible endpoint can run without an API key by setting `AuthData::None` on an `AdapterKind::OpenAI` target, which omits the `Authorization` header for chat and embeddings. The default stays `AuthData::FromEnv("OPENAI_API_KEY")`, a missing key still fails with `ApiKeyEnvNotFound`, and delegating adapters and `OpenAIResp` still require a key. (PR #420)
+
+- `-` **openai_resp** - A stream that ends without a terminal event (`response.completed`, `response.failed`, `response.incomplete`, `error` or `[DONE]`) now fails with `Error::StreamParse` instead of looking complete. `[DONE]` and an unreadable `response.completed` or `response.incomplete` frame still keep the text and streamed tool calls and end cleanly, and a transport or HTTP error ends the stream without a second terminal-event error. (PR #422)
+
+- `-` **opencode_go** - Chat and chat stream requests send the required `x-opencode-session` header on both the OpenAI and the MiniMax paths, so they no longer fail with HTTP 400 `MissingSessionID`. The value is the `prompt_cache_key` chat option, else one process-wide `ses_<uuid>`, and a lowercase `extra_headers` entry overrides it. (PR #421)
+
 ## 2026-12-03 [v0.8.0-alpha.1](https://github.com/jeremychone/rust-genai/compare/v0.7.7...v0.8.0-alpha.1)
 
 See the [v0.8.0 migration guide](docs/migration/migration-v_0_7_to_0_8.md).
