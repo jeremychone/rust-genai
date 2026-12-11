@@ -192,6 +192,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Morse Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::Atlara => {
+				type A = crate::adapter::adapters::all_adapters::[<Atlara Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];
