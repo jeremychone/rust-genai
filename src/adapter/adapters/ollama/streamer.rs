@@ -55,6 +55,18 @@ impl<S> OllamaStreamer<S> {
 			}
 		};
 
+		// -- Handle Mid-Stream Error
+		// The response has already started (status 200), so Ollama reports a failure as an
+		// `{"error": "..."}` line. Ref: <https://docs.ollama.com/api/errors#streaming-errors>
+		if let Ok(error_body) = data.x_take::<Value>("error") {
+			self.done = true;
+			self.events.clear();
+			return Err(Error::ChatResponse {
+				model_iden: self.options.model_iden.clone(),
+				body: error_body,
+			});
+		}
+
 		// -- Handle Reasoning Content Chunk
 		// Ollama API doc mentions `thinking` field in message object.
 		// Some models (like DeepSeek) might also use `reasoning_content`.
@@ -458,6 +470,33 @@ mod tests {
 			support_event_labels(&events),
 			vec!["reasoning:reasoning", "chunk:answer", "end",]
 		);
+
+		Ok(())
+	}
+
+	/// A mid-stream `{"error": ...}` line surfaces as `Error::ChatResponse` instead of being
+	/// skipped (which ended the stream as a successful, truncated answer).
+	#[tokio::test]
+	async fn test_stream_error_line_yields_chat_response_error() -> Result<()> {
+		// -- Setup & Fixtures
+		let chunks = vec![
+			r#"{"message":{"role":"assistant","content":"Hel"}}"#.to_string(),
+			r#"{"error":"an error was encountered while running the model"}"#.to_string(),
+		];
+		let mut streamer = support_streamer(chunks, ChatOptionsSet::default());
+
+		// -- Exec
+		let first = streamer.next().await;
+		let second = streamer.next().await;
+		let third = streamer.next().await;
+
+		// -- Check
+		assert!(matches!(first, Some(Ok(InterStreamEvent::Chunk(_)))), "got {first:?}");
+		assert!(
+			matches!(second, Some(Err(Error::ChatResponse { .. }))),
+			"got {second:?}"
+		);
+		assert!(third.is_none(), "the stream stops after the error, got {third:?}");
 
 		Ok(())
 	}
