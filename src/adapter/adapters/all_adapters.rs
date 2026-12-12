@@ -326,6 +326,17 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
+// -- IteraCompute
+pub struct IteraComputeAdapter;
+impl_pass_through_adapter!(
+	name: IteraComputeAdapter,
+	kind: AdapterKind::IteraCompute,
+	key_env: Some("ITERACOMPUTE_API_KEY"),
+	endpoint: "https://api.iteracompute.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(

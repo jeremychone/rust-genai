@@ -185,6 +185,11 @@ pub enum AdapterKind {
 	/// Uses `ATLARA_API_KEY`.
 	Atlara,
 
+	/// IteraCompute: OpenAI-compatible multi-model gateway, selected via the `iteracompute::` namespace.
+	/// Example: `iteracompute::deepseek/deepseek-v4.1-flash`. Website: <https://iteracompute.com>.
+	/// Uses `ITERACOMPUTE_API_KEY`. Embeddings are not supported.
+	IteraCompute,
+
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
 
@@ -244,6 +249,7 @@ adapter_kind_str_maps! {
 	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
 	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
+	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
