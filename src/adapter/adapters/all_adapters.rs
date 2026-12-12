@@ -340,6 +340,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- airub
+pub struct AirubAdapter;
+impl_pass_through_adapter!(
+	name: AirubAdapter,
+	kind: AdapterKind::Airub,
+	key_env: Some("AIRUB_API_KEY"),
+	endpoint: "https://api.airub.ru/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(

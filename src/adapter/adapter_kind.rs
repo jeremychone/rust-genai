@@ -257,6 +257,7 @@ adapter_kind_str_maps! {
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
 	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
 	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
+	Airub              => "Airub",              "airub",               adapters::all_adapters::AirubAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

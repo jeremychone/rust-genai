@@ -208,6 +208,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Infer Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::Airub => {
+				type A = crate::adapter::adapters::all_adapters::[<Airub Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];
