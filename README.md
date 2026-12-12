@@ -146,6 +146,7 @@ You can force a specific adapter by using the `adapter_kind::model_name` syntax.
 - `morse::deepseek/deepseek-v4.1-flash` (Forces **Morse** adapter)
 - `impact_relay::qwen3.8-27b-free` (Forces **Impact Relay** adapter)
 - `atlara::DeepSeek-V4.1-Flash` (Forces **Atlara** adapter)
+- `infer::infer/gpt-6.2-sol:low-cost` (Forces **Infer** adapter)
 - `atlascloud::qwen/qwen3.5-flash` (Forces **Atlas Cloud** adapter)
 - `genai_1::my-model-7b` (Forces **Custom** adapter with index 1)
 

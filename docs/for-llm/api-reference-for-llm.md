@@ -52,6 +52,7 @@ genai (crate root / lib.rs)
   - `morse` is the [Morse](https://trymorse.ai/inference) OpenAI-compatible inference API for open-weight models (DeepSeek, GLM, Qwen, Kimi, Gemma and others), with zero data retention on every model. Uses `MORSE_API_KEY` and endpoint `https://inference.trymorse.ai/v1/`. Select it explicitly with `morse::deepseek/deepseek-v4.1-flash`; the `vendor/model` ID is preserved. Embeddings are not supported.
   - `impact_relay` is the [Impact Relay](https://impact-relay.com) OpenAI-compatible gateway. Uses `IMPACT_RELAY_API_KEY` and endpoint `https://api.impact-relay.com/v1/`. Select it explicitly with `impact_relay::qwen3.8-27b-free`; the model ID is preserved.
   - `atlara` is the [Atlara](https://atlara.ai) local-first, OpenAI-compatible AI API: the Atlara desktop app runs open models on your own computer, and the same API serves them in the cloud. Uses `ATLARA_API_KEY` and endpoint `https://api.atlara.ai/v1/`. Select it explicitly with `atlara::DeepSeek-V4.1-Flash`; the model ID is preserved (IDs are case-sensitive).
+  - `infer` is the [Infer](https://infer.flow7.org) OpenAI-compatible API for GPT, Claude, Gemini and Grok models. Uses `INFER_API_KEY` and endpoint `https://infer.flow7.org/v1/`. Select it explicitly with `infer::infer/gpt-6.2-sol:low-cost`; the `infer/model:route` ID is preserved, and its suffix picks the route (`:low-cost`, `:balanced` and `:stable` are discounted routes, `:official` is the lab's own API). `all_model_names` lists chat models only (the generation models in `GET /models` are left out). Embeddings are not supported.
   - `baidu` (since v0.6.0) is Baidu's OpenAI/Anthropic compatible proxies.
   - `aliyun` (since v0.6.0) is Aliyun's namespace-only OpenAI-compatible service.
   - `qwen_cloud` is the managed Qwen Cloud service at `qwencloud.com`. It uses the international Aliyun-compatible endpoint and requires `QWEN_CLOUD_API_KEY`.
@@ -719,6 +720,7 @@ Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `f
   - `morse::model_name` targets Morse's OpenAI-compatible Chat Completions API (e.g., `morse::deepseek/deepseek-v4.1-flash`). Embeddings are not supported.
   - `impact_relay::model_name` targets Impact Relay's OpenAI-compatible Chat Completions API (e.g., `impact_relay::qwen3.8-27b-free`).
   - `atlara::model_name` targets Atlara's OpenAI-compatible Chat Completions API (e.g., `atlara::DeepSeek-V4.1-Flash`).
+  - `infer::model_name` targets Infer's OpenAI-compatible Chat Completions API (e.g., `infer::infer/gpt-6.2-sol:low-cost`). Embeddings are not supported.
 - **Ollama Fallback**: Unrecognized non-namespaced names default to `Ollama` adapter (localhost:11434).
 - **Reasoning Normalization**: Automatic extraction for DeepSeek/Ollama `<think>` blocks when `normalize_reasoning_content` is enabled.
 

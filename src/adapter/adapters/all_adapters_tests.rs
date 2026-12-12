@@ -1,4 +1,4 @@
-use super::{DeepSeekAdapter, MistralAdapter, OllamaAdapter, OllamaCloudAdapter};
+use super::{DeepSeekAdapter, InferAdapter, MistralAdapter, OllamaAdapter, OllamaCloudAdapter};
 use crate::adapter::AdapterDispatcher;
 use crate::adapter::{Adapter, AdapterKind, ServiceType};
 use crate::chat::{
@@ -353,6 +353,112 @@ fn test_atlara_dispatch_preserves_model_and_uses_atlara_endpoint() -> Result<()>
 	assert!(has_bearer);
 	Ok(())
 }
+
+// region:    --- Infer
+
+#[test]
+fn test_infer_dispatch_preserves_model_and_uses_infer_endpoint() -> Result<()> {
+	// Every route suffix reaches the endpoint unchanged and is not read as a reasoning effort.
+	for model_name in [
+		"infer/gpt-6.2-sol:low-cost",
+		"infer/gpt-6.2-sol:balanced",
+		"infer/gpt-6.2-sol:stable",
+		"infer/gpt-6.2-sol:official",
+	] {
+		let namespaced = format!("infer::{model_name}");
+		let kind = AdapterKind::from_model(&namespaced)?;
+		assert_eq!(kind, AdapterKind::Infer);
+		assert_eq!(kind.default_key_env_name(), Some("INFER_API_KEY"));
+		let target = ServiceTarget {
+			model: ModelIden::new(kind, namespaced),
+			auth: AuthData::from_single("test-key"),
+			endpoint: AdapterDispatcher::default_endpoint(kind),
+		};
+		let request = AdapterDispatcher::to_web_request_data(
+			target.clone(),
+			ServiceType::Chat,
+			ChatRequest::from_user("hello"),
+			ChatOptionsSet::default(),
+		)?;
+		assert_eq!(request.url, "https://infer.flow7.org/v1/chat/completions");
+		assert_eq!(request.payload["model"], model_name);
+		assert!(request.payload.get("reasoning_effort").is_none());
+		let has_bearer = request
+			.headers
+			.iter()
+			.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+		assert!(has_bearer);
+		// Infer does not expose an embeddings endpoint.
+		let embed_res =
+			AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+		assert!(matches!(
+			embed_res,
+			Err(crate::Error::AdapterNotSupported {
+				adapter_kind: AdapterKind::Infer,
+				..
+			})
+		));
+	}
+	Ok(())
+}
+
+#[test]
+fn test_infer_auth_comes_only_from_its_own_key() -> Result<()> {
+	// -- The default auth reads INFER_API_KEY and nothing else.
+	let auth = AdapterDispatcher::default_auth(AdapterKind::Infer);
+	assert!(matches!(&auth, AuthData::FromEnv(env_name) if env_name == "INFER_API_KEY"));
+
+	// -- An unset key variable fails with the missing-key error before any request is built.
+	let request = AdapterDispatcher::to_web_request_data(
+		ServiceTarget {
+			model: ModelIden::new(AdapterKind::Infer, "infer::infer/gpt-6.2-sol:low-cost"),
+			auth: AuthData::from_env("GENAI_TEST_INFER_KEY_NEVER_SET"),
+			endpoint: AdapterDispatcher::default_endpoint(AdapterKind::Infer),
+		},
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	);
+	assert!(matches!(
+		request,
+		Err(crate::Error::Resolver {
+			resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { ref env_name },
+			..
+		}) if env_name == "GENAI_TEST_INFER_KEY_NEVER_SET"
+	));
+	Ok(())
+}
+
+#[test]
+fn test_infer_model_names_keep_chat_models_only() -> Result<()> {
+	// -- Setup & Fixtures
+	let body = serde_json::json!({
+		"object": "list",
+		"data": [
+			{"id": "infer/gpt-6.2-sol:low-cost", "object": "model", "relay": {"kind": "exact"}},
+			{"id": "infer/MiniMax-H3:stable", "object": "model", "relay": {"kind": "video_generation"}},
+			{"id": "infer/claude-opus-5-5:official", "object": "model", "relay": {"kind": "exact"}},
+			{"id": "infer/grok-4.7:low-cost", "object": "model"}
+		]
+	});
+
+	// -- Exec
+	let names = InferAdapter::chat_model_names(body)?;
+
+	// -- Check
+	assert_eq!(
+		names,
+		vec![
+			"infer/gpt-6.2-sol:low-cost",
+			"infer/claude-opus-5-5:official",
+			"infer/grok-4.7:low-cost",
+		]
+	);
+
+	Ok(())
+}
+
+// endregion: --- Infer
 
 // region:    --- DeepSeek
 
