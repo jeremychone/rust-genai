@@ -19,7 +19,8 @@ pub struct GeminiStreamer {
 
 	// -- Set by the poll_next
 	/// Once set, the next call to `poll_next` returns `Poll::Ready(None)` and stops polling
-	/// the underlying SSE stream. Set right after the synthesized `InterStreamEvent::End` is yielded.
+	/// the underlying SSE stream. Set right after the synthesized `InterStreamEvent::End` is yielded,
+	/// or after an error, so that no `End` or second error follows it.
 	done: bool,
 	captured_data: StreamerCapturedData,
 	captured_server_tool_parts: Vec<InterStreamThoughtBlock>,
@@ -99,6 +100,7 @@ impl futures::Stream for GeminiStreamer {
 								serde_error,
 							};
 							tracing::error!("Gemini Adapter Stream Error: {}", err);
+							self.done = true;
 							return Poll::Ready(Some(Err(err)));
 						}
 					};
@@ -109,6 +111,7 @@ impl futures::Stream for GeminiStreamer {
 							Ok(r) => r,
 							Err(err) => {
 								tracing::error!("Gemini Adapter Stream Error: {}", err);
+								self.done = true;
 								return Poll::Ready(Some(Err(err)));
 							}
 						};
@@ -220,6 +223,7 @@ impl futures::Stream for GeminiStreamer {
 				}
 				Some(Err(err)) => {
 					tracing::error!("Gemini Adapter Stream Error: {}", err);
+					self.done = true;
 					return Poll::Ready(Some(Err(Error::WebStream {
 						model_iden: self.options.model_iden.clone(),
 						cause: err.to_string(),
@@ -227,13 +231,13 @@ impl futures::Stream for GeminiStreamer {
 					})));
 				}
 				None => {
-					// Defensive fallback: stream closed without a finishReason chunk. Still
-					// emit a terminal End so downstream consumers can finalize.
-					self.queue_end_event();
-					if let Some(event) = self.pop_pending() {
-						return Poll::Ready(Some(Ok(event)));
-					}
-					return Poll::Ready(None);
+					// A finishReason chunk queues `End` and stops polling, so reaching the close of the
+					// stream means the answer may be cut.
+					self.done = true;
+					return Poll::Ready(Some(Err(Error::StreamParse {
+						model_iden: self.options.model_iden.clone(),
+						serde_error: serde::de::Error::custom("stream ended before a finishReason chunk"),
+					})));
 				}
 			}
 		}
