@@ -496,6 +496,42 @@ fn test_infer_model_names_keep_chat_models_only() -> Result<()> {
 
 // endregion: --- Infer
 
+#[test]
+fn test_airub_dispatch_preserves_model_and_uses_airub_endpoint() -> Result<()> {
+	let kind = AdapterKind::from_model("airub::claude-sonnet-5-5")?;
+	assert_eq!(kind, AdapterKind::Airub);
+	assert_eq!(kind.default_key_env_name(), Some("AIRUB_API_KEY"));
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "airub::claude-sonnet-5-5"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+	let request = AdapterDispatcher::to_web_request_data(
+		target.clone(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	assert_eq!(request.url, "https://api.airub.ru/v1/chat/completions");
+	assert_eq!(request.payload["model"], "claude-sonnet-5-5");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	// airub embeddings are not supported by this adapter.
+	let embed_res =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+	assert!(matches!(
+		embed_res,
+		Err(crate::Error::AdapterNotSupported {
+			adapter_kind: AdapterKind::Airub,
+			..
+		})
+	));
+	Ok(())
+}
+
 // region:    --- DeepSeek
 
 #[test]
