@@ -148,7 +148,6 @@ You can force a specific adapter by using the `adapter_kind::model_name` syntax.
 - `atlara::DeepSeek-V4.1-Flash` (Forces **Atlara** adapter)
 - `iteracompute::deepseek/deepseek-v4.1-flash` (Forces **IteraCompute** adapter)
 - `infer::infer/gpt-6.2-sol:low-cost` (Forces **Infer** adapter)
-- `airub::claude-sonnet-5-5` (Forces **airub** adapter)
 - `atlascloud::qwen/qwen3.5-flash` (Forces **Atlas Cloud** adapter)
 - `genai_1::my-model-7b` (Forces **Custom** adapter with index 1)
 
