@@ -190,6 +190,12 @@ pub enum AdapterKind {
 	/// Uses `ITERACOMPUTE_API_KEY`. Embeddings are not supported.
 	IteraCompute,
 
+	/// Infer: OpenAI-compatible API for GPT, Claude, Gemini and Grok models, selected via the `infer::` namespace.
+	/// The suffix on each model id picks the route: `:low-cost`, `:balanced`, `:stable` or `:official`.
+	/// Example: `infer::infer/gpt-6.2-sol:low-cost`. Website: <https://infer.flow7.org>.
+	/// Uses `INFER_API_KEY`. Embeddings are not supported.
+	Infer,
+
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
 
@@ -250,6 +256,7 @@ adapter_kind_str_maps! {
 	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
 	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
+	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
