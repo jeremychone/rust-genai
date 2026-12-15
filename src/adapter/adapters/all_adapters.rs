@@ -340,6 +340,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- Kunavo
+pub struct KunavoAdapter;
+impl_pass_through_adapter!(
+	name: KunavoAdapter,
+	kind: AdapterKind::Kunavo,
+	key_env: Some("KUNAVO_API_KEY"),
+	endpoint: "https://api.kunavo.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(

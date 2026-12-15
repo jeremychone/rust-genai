@@ -11,6 +11,22 @@ use serde_json::{Value, json};
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 #[test]
+fn test_kunavo_lists_only_chat_models_without_filtering_custom_endpoints() -> Result<()> {
+	let body = json!({"data": [
+		{"id": "claude-haiku-4-5", "kunavo": {"endpoint": "chat"}},
+		{"id": "video-model", "kunavo": {"endpoint": "video"}},
+		{"id": "unclassified"},
+		{"id": "gpt-5-5", "kunavo": {"endpoint": "chat"}}
+	]});
+
+	let chat = OpenAIAdapter::parse_model_names(AdapterKind::Kunavo, body.clone())?;
+	assert_eq!(chat, ["claude-haiku-4-5", "gpt-5-5"]);
+	let all = OpenAIAdapter::parse_model_names(AdapterKind::Custom(1), body)?;
+	assert_eq!(all, ["claude-haiku-4-5", "video-model", "unclassified", "gpt-5-5"]);
+	Ok(())
+}
+
+#[test]
 fn test_cache_control_without_eligible_content_does_not_fail_chat_completion() -> Result<()> {
 	// -- Setup & Fixtures
 	let target = ServiceTarget {

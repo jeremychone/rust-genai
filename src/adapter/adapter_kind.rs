@@ -196,6 +196,10 @@ pub enum AdapterKind {
 	/// Uses `INFER_API_KEY`. Embeddings are not supported.
 	Infer,
 
+	/// Kunavo via OpenAI-compatible Chat Completions, e.g. `kunavo::claude-haiku-4-5`.
+	/// Uses [`KUNAVO_API_KEY`](https://kunavo.com/docs/authentication). This adapter supports chat only.
+	Kunavo,
+
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
 
@@ -257,6 +261,7 @@ adapter_kind_str_maps! {
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
 	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
 	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
+	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

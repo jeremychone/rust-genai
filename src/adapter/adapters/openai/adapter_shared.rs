@@ -618,7 +618,7 @@ impl OpenAIAdapter {
 			.unwrap_or_default();
 
 		// -- Exec request
-		let mut res = web_client
+		let res = web_client
 			.do_get(&url, &headers)
 			.await
 			.map_err(|webc_error| Error::WebAdapterCall {
@@ -626,11 +626,20 @@ impl OpenAIAdapter {
 				webc_error,
 			})?;
 
-		// -- Format result
+		Self::parse_model_names(kind, res.body)
+	}
+
+	fn parse_model_names(kind: AdapterKind, mut body: Value) -> Result<Vec<String>> {
 		let mut models: Vec<String> = Vec::new();
 
-		if let Value::Array(models_value) = res.body.x_take("data")? {
+		if let Value::Array(models_value) = body.x_take("data")? {
 			for mut model in models_value {
+				// Kunavo's catalog mixes chat, image, video and audio models.
+				if matches!(kind, AdapterKind::Kunavo)
+					&& model.pointer("/kunavo/endpoint").and_then(Value::as_str) != Some("chat")
+				{
+					continue;
+				}
 				let model_name: String = model.x_take("id")?;
 				models.push(model_name);
 			}
