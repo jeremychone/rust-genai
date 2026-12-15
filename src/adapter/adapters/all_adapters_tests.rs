@@ -390,6 +390,51 @@ fn test_iteracompute_dispatch_preserves_model_and_uses_iteracompute_endpoint() -
 	Ok(())
 }
 
+#[test]
+fn test_kunavo_namespace_preserves_model_ids_and_uses_its_own_key() -> Result<()> {
+	assert_eq!(AdapterKind::from_model("claude-haiku-4-5")?, AdapterKind::Anthropic);
+	assert_eq!(AdapterKind::from_model("gpt-5-5")?, AdapterKind::OpenAIResp);
+	let auth = AdapterDispatcher::default_auth(AdapterKind::Kunavo);
+	assert!(matches!(auth, AuthData::FromEnv(name) if name == "KUNAVO_API_KEY"));
+
+	for (model_name, service) in [("claude-haiku-4-5", ServiceType::Chat), ("gpt-5-5", ServiceType::ChatStream)] {
+		let namespaced = format!("kunavo::{model_name}");
+		let kind = AdapterKind::from_model(&namespaced)?;
+		assert_eq!(kind, AdapterKind::Kunavo);
+		let target = ServiceTarget {
+			model: ModelIden::new(kind, namespaced),
+			auth: AuthData::from_single("test-key"),
+			endpoint: AdapterDispatcher::default_endpoint(kind),
+		};
+		let request = AdapterDispatcher::to_web_request_data(
+			target.clone(),
+			service,
+			ChatRequest::from_user("hello"),
+			ChatOptionsSet::default(),
+		)?;
+		assert_eq!(request.url, "https://api.kunavo.com/v1/chat/completions");
+		assert_eq!(request.payload.get("model").and_then(Value::as_str), Some(model_name));
+		assert_eq!(
+			request.payload.get("stream").and_then(Value::as_bool),
+			Some(matches!(service, ServiceType::ChatStream))
+		);
+		assert!(
+			request
+				.headers
+				.iter()
+				.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key")
+		);
+		assert!(matches!(
+			AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default()),
+			Err(crate::Error::AdapterNotSupported {
+				adapter_kind: AdapterKind::Kunavo,
+				..
+			})
+		));
+	}
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]
