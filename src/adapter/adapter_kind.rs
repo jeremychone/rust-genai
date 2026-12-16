@@ -199,6 +199,10 @@ pub enum AdapterKind {
 	/// Kunavo via OpenAI-compatible Chat Completions, e.g. `kunavo::claude-haiku-4-5`.
 	/// Uses [`KUNAVO_API_KEY`](https://kunavo.com/docs/authentication). This adapter supports chat only.
 	Kunavo,
+	/// Hopscotch: OpenAI-compatible LLM router, selected via the `hopscotch::` namespace.
+	/// Example: `hopscotch::z-ai/glm-5.3`. Website: <https://hopscotchlabs.ai>.
+	/// Uses `HOPSCOTCH_API_KEY`. Embeddings are not supported.
+	Hopscotch,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -262,6 +266,7 @@ adapter_kind_str_maps! {
 	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
 	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
+	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

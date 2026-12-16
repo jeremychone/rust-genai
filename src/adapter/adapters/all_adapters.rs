@@ -351,6 +351,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- Hopscotch
+pub struct HopscotchAdapter;
+impl_pass_through_adapter!(
+	name: HopscotchAdapter,
+	kind: AdapterKind::Hopscotch,
+	key_env: Some("HOPSCOTCH_API_KEY"),
+	endpoint: "https://api.hopscotchlabs.ai/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
