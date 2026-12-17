@@ -199,6 +199,20 @@ fn test_otel_chat_span_request_and_response_attributes() {
 }
 
 #[test]
+fn test_otel_chat_span_records_large_seed_unchanged() {
+	let captured = capture(|| {
+		let options = ChatOptions::default().with_seed(u64::MAX);
+		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
+		let chat_req = ChatRequest::new(vec![ChatMessage::user("Hello")]);
+
+		let _span = span::chat_request_span(&model(), &endpoint(), &options_set, &chat_req, false);
+	});
+
+	let span = captured.by_name("genai.chat");
+	assert_eq!(span.get("gen_ai.request.seed"), Some("18446744073709551615"));
+}
+
+#[test]
 fn test_otel_chat_span_content_absent_by_default() {
 	let captured = capture(|| {
 		let options_set = ChatOptionsSet::default();
