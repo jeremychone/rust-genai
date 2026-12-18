@@ -1,5 +1,9 @@
 `.` minor | `-` Fix | `+` Addition | `^` improvement | `!` Change | `>` Refactor
 
+## WIP - v0.8.0-alpha.3
+
+- `!` deepseek - set default_max_tokens: 364000 (was unset before). If unset, capped at ~64k
+
 ## 2026-12-11 [v0.8.0-alpha.2](https://github.com/jeremychone/rust-genai/compare/v0.8.0-alpha.1...v0.8.0-alpha.2)
 
 - `+` New Adapters:

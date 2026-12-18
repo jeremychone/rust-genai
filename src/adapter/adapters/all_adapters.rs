@@ -117,6 +117,7 @@ impl_pass_through_adapter!(
 	endpoint: "https://api.deepseek.com/v1/",
 	delegate: OpenAIAdapter,
 	managed_body_thinking: true,
+	default_max_tokens: 364000,
 );
 
 pub struct MistralAdapter;
