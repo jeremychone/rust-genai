@@ -3,7 +3,7 @@ use super::ant_model::{AnthropicMaxTokens, AnthropicModel, AnthropicModelCapabil
 use crate::Result;
 use crate::adapter::adapters::anthropic::ant_reasoning::insert_anthropic_reasoning;
 use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail};
-use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
+use crate::adapter::{Adapter, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
 	Binary, BinarySource, CacheControl, CacheCreationDetails, ChatOptionsSet, ChatRequest, ChatResponse,
 	ChatResponseFormat, ChatRole, CompletionTokensDetails, ContentPart, JsonSchemaDialect, MessageContent,
@@ -12,7 +12,7 @@ use crate::chat::{
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::{WebClient, WebResponse};
-use crate::{Headers, ModelIden};
+use crate::{Headers, ModelIden, ServiceTarget};
 use serde_json::{Map, Value, json};
 use tracing::warn;
 use value_ext::JsonValueExt;
@@ -482,6 +482,24 @@ impl AnthropicAdapter {
 		chat_req: ChatRequest,
 		options_set: ChatOptionsSet<'_, '_>,
 	) -> Result<WebRequestData> {
+		Self::to_web_request_data_with_options(
+			ServiceTarget { endpoint, auth, model },
+			service_type,
+			chat_req,
+			options_set,
+			ToWebRequestOptions::default(),
+		)
+	}
+
+	pub(in crate::adapter::adapters) fn to_web_request_data_with_options(
+		target: ServiceTarget,
+		service_type: ServiceType,
+		chat_req: ChatRequest,
+		options_set: ChatOptionsSet<'_, '_>,
+		custom: ToWebRequestOptions,
+	) -> Result<WebRequestData> {
+		let ServiceTarget { endpoint, auth, model } = target;
+
 		// -- api_key
 		let api_key = get_api_key(auth, &model)?;
 
@@ -494,7 +512,8 @@ impl AnthropicAdapter {
 			("anthropic-version".to_string(), ANTHROPIC_VERSION.to_string()),
 		]);
 
-		let payload = Self::build_anthropic_request_payload(&model, service_type, chat_req, options_set)?;
+		let payload =
+			Self::build_anthropic_request_payload_with_options(&model, service_type, chat_req, options_set, custom)?;
 
 		Ok(WebRequestData { url, headers, payload })
 	}
@@ -506,6 +525,22 @@ impl AnthropicAdapter {
 		service_type: ServiceType,
 		chat_req: ChatRequest,
 		options_set: ChatOptionsSet<'_, '_>,
+	) -> Result<Value> {
+		Self::build_anthropic_request_payload_with_options(
+			model,
+			service_type,
+			chat_req,
+			options_set,
+			ToWebRequestOptions::default(),
+		)
+	}
+
+	fn build_anthropic_request_payload_with_options(
+		model: &ModelIden,
+		service_type: ServiceType,
+		chat_req: ChatRequest,
+		options_set: ChatOptionsSet<'_, '_>,
+		custom: ToWebRequestOptions,
 	) -> Result<Value> {
 		let response_schema = options_set.response_format().and_then(|format| match format {
 			ChatResponseFormat::JsonSpec(spec) => Some(sanitize_json_schema(
@@ -597,7 +632,10 @@ impl AnthropicAdapter {
 			payload.x_insert("stop_sequences", options_set.stop_sequences())?;
 		}
 
-		let max_tokens = Self::resolve_max_tokens_for_capabilities(&capabilities, &options_set);
+		let max_tokens = options_set
+			.max_tokens()
+			.or(custom.default_max_tokens)
+			.unwrap_or_else(|| Self::resolve_max_tokens_for_capabilities(&capabilities, &options_set));
 		payload.x_insert("max_tokens", max_tokens)?; // required for Anthropic
 
 		if let Some(top_p) = options_set.top_p() {

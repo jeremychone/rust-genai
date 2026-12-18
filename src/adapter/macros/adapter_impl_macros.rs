@@ -11,6 +11,8 @@
 /// - `delegate`: The target adapter type to which all trait methods are forwarded.
 /// - `unsupported`: (Optional) A list of features not supported. Currently only `embeddings` is recognized.
 /// - `managed_body_thinking`: (Optional) Enables the delegate's managed provider-specific thinking request construction.
+/// - `max_tokens`: (Optional) Default output token limit for OpenAI-compatible chat requests when no effective `max_tokens` chat option is set.
+/// - `default_max_tokens`: (Optional) Preferred spelling for an output token fallback. Supports both OpenAI Chat Completions and Anthropic Messages.
 ///
 /// # Example
 ///
@@ -37,6 +39,8 @@ macro_rules! impl_pass_through_adapter {
 		delegate: $delegate:ty
 		$(, unsupported: [ $($unsupported:ident),* $(,)? ])?
 		$(, managed_body_thinking: $managed_body_thinking:tt)?
+		$(, default_max_tokens: $default_max_tokens:expr)?
+		$(, max_tokens: $max_tokens:expr)?
 		$(,)?
 	) => {
 		impl $crate::adapter::Adapter for $name {
@@ -47,6 +51,8 @@ macro_rules! impl_pass_through_adapter {
 				delegate = $delegate,
 				endpoint = $endpoint
 				$(, managed_body_thinking: $managed_body_thinking)?
+				$(, default_max_tokens: $default_max_tokens)?
+				$(, max_tokens: $max_tokens)?
 			);
 
 			async fn all_model_names(
@@ -97,6 +103,8 @@ macro_rules! impl_pass_through_adapter {
 		delegate = $delegate:ty,
 		endpoint = $endpoint:expr
 		$(, managed_body_thinking: $managed_body_thinking:tt)?
+		$(, default_max_tokens: $default_max_tokens:expr)?
+		$(, max_tokens: $max_tokens:expr)?
 	) => {
 		fn default_auth(_kind: $crate::adapter::AdapterKind) -> $crate::resolver::AuthData {
 			match Self::DEFAULT_API_KEY_ENV_NAME {
@@ -131,6 +139,8 @@ macro_rules! impl_pass_through_adapter {
 					chat_req = chat_req,
 					options_set = options_set
 					$(, managed_body_thinking: $managed_body_thinking)?
+					$(, default_max_tokens: $default_max_tokens)?
+					$(, max_tokens: $max_tokens)?
 				)
 		}
 
@@ -158,17 +168,66 @@ macro_rules! impl_pass_through_adapter {
 		service_type = $service_type:ident,
 		chat_req = $chat_req:ident,
 		options_set = $options_set:ident,
-		managed_body_thinking: true $(,)?
+		managed_body_thinking: $managed_body_thinking:literal
+		$(, $token_option:ident: $max_tokens:expr)?
+		$(,)?
 	) => {
 		<$delegate>::util_to_web_request_data(
 			$st,
 			$service_type,
 			$chat_req,
 			$options_set,
-			Some($crate::adapter::adapters::openai::ToWebRequestDataOptions {
-				managed_body_thinking: true,
-				..Default::default()
+			Some($crate::adapter::adapters::openai::OpenAIToWebRequestOptions {
+				managed_body_thinking: $managed_body_thinking,
+				..$crate::adapter::adapters::openai::OpenAIToWebRequestOptions::from(
+					$crate::adapter::ToWebRequestOptions {
+						default_max_tokens: $crate::impl_pass_through_adapter!(@default_max_tokens $($token_option: $max_tokens)?),
+					},
+				)
 			}),
+		)
+	};
+
+	(@default_max_tokens) => { None };
+	(@default_max_tokens default_max_tokens: $value:expr) => { Some($value) };
+	(@default_max_tokens max_tokens: $value:expr) => { Some($value) };
+
+	(@chat_req_body
+		delegate = $delegate:ty,
+		st = $st:ident,
+		service_type = $service_type:ident,
+		chat_req = $chat_req:ident,
+		options_set = $options_set:ident,
+		default_max_tokens: $default_max_tokens:expr $(,)?
+	) => {
+		<$delegate>::to_web_request_data_with_options(
+			$st,
+			$service_type,
+			$chat_req,
+			$options_set,
+			$crate::adapter::ToWebRequestOptions {
+				default_max_tokens: Some($default_max_tokens),
+			},
+		)
+	};
+
+	(@chat_req_body
+		delegate = $delegate:ty,
+		st = $st:ident,
+		service_type = $service_type:ident,
+		chat_req = $chat_req:ident,
+		options_set = $options_set:ident,
+		max_tokens: $max_tokens:expr $(,)?
+	) => {
+		$crate::impl_pass_through_adapter!(
+			@chat_req_body
+			delegate = $delegate,
+			st = $st,
+			service_type = $service_type,
+			chat_req = $chat_req,
+			options_set = $options_set,
+			managed_body_thinking: false,
+			max_tokens: $max_tokens,
 		)
 	};
 

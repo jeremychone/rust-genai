@@ -1,4 +1,4 @@
-use super::{OpenAIAdapter, ToWebRequestDataOptions};
+use super::{OpenAIAdapter, OpenAIToWebRequestOptions};
 use crate::adapter::AdapterKind;
 use crate::chat::{
 	CacheControl, ChatMessage, ChatOptions, ChatOptionsSet, ChatRequest, ContentPart, MessageContent, Tool, ToolCall,
@@ -711,8 +711,8 @@ fn target(model_name: &str) -> ServiceTarget {
 	}
 }
 
-fn managed_options() -> ToWebRequestDataOptions {
-	ToWebRequestDataOptions {
+fn managed_options() -> OpenAIToWebRequestOptions {
+	OpenAIToWebRequestOptions {
 		managed_body_thinking: true,
 		..Default::default()
 	}
@@ -721,7 +721,7 @@ fn managed_options() -> ToWebRequestDataOptions {
 fn payload(
 	model_name: &str,
 	options_set: ChatOptionsSet<'_, '_>,
-	custom: Option<ToWebRequestDataOptions>,
+	custom: Option<OpenAIToWebRequestOptions>,
 ) -> Result<Value> {
 	Ok(OpenAIAdapter::util_to_web_request_data(
 		target(model_name),

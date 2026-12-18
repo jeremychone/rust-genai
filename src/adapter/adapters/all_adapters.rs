@@ -73,7 +73,7 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
-// -- Aliyun
+// -- Aliyun/International
 pub struct QwenCloudAdapter;
 impl_pass_through_adapter!(
 	name: QwenCloudAdapter,

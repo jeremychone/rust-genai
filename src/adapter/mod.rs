@@ -15,12 +15,14 @@ mod adapter_kind;
 mod adapter_types;
 mod adapters;
 mod dispatcher;
+mod to_web_request_options;
 
 // -- Flatten (private, crate, public)
 // use adapters::*;
 
 pub(crate) use adapter_types::*;
 pub(crate) use dispatcher::*;
+pub(crate) use to_web_request_options::ToWebRequestOptions;
 
 pub use adapter_kind::*;
 

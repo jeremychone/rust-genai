@@ -12,6 +12,144 @@ use serde_json::Value;
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 #[test]
+fn test_adapter_adapters_pass_through_max_tokens_fallback() -> Result<()> {
+	use super::OpenAIAdapter;
+	use crate::impl_pass_through_adapter;
+
+	// -- Setup & Fixtures
+	struct TokenLimitAdapter;
+	impl_pass_through_adapter!(
+		name: TokenLimitAdapter,
+		kind: AdapterKind::DeepSeek,
+		key_env: None,
+		endpoint: "https://example.com/v1/",
+		delegate: OpenAIAdapter,
+		default_max_tokens: 1024,
+	);
+
+	struct ThinkingTokenLimitAdapter;
+	impl_pass_through_adapter!(
+		name: ThinkingTokenLimitAdapter,
+		kind: AdapterKind::DeepSeek,
+		key_env: None,
+		endpoint: "https://example.com/v1/",
+		delegate: OpenAIAdapter,
+		managed_body_thinking: true,
+		default_max_tokens: 2048,
+	);
+
+	let target = || ServiceTarget {
+		model: ModelIden::new(AdapterKind::DeepSeek, "deepseek-v4-flash"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: Endpoint::from_static("https://example.com/v1/"),
+	};
+	let thinking = ChatOptions::default().with_reasoning_effort(ReasoningEffort::High);
+	let explicit = thinking.clone().with_max_tokens(256);
+	let client = ChatOptions::default().with_max_tokens(512);
+	let client_options = ChatOptionsSet::default().with_client_options(Some(&client));
+
+	// -- Exec
+	let fallback = TokenLimitAdapter::to_web_request_data(
+		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	let override_req = TokenLimitAdapter::to_web_request_data(
+		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		client_options.clone().with_chat_options(Some(&explicit)),
+	)?;
+	let client_req = TokenLimitAdapter::to_web_request_data(
+		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		client_options,
+	)?;
+	let no_fallback = DeepSeekAdapter::to_web_request_data(
+		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	let thinking_fallback = ThinkingTokenLimitAdapter::to_web_request_data(
+		target(),
+		ServiceType::ChatStream,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default().with_chat_options(Some(&thinking)),
+	)?;
+
+	// -- Check
+	assert_eq!(fallback.payload["max_tokens"], 1024);
+	assert_eq!(override_req.payload["max_tokens"], 256);
+	assert_eq!(client_req.payload["max_tokens"], 512);
+	assert!(no_fallback.payload.get("max_tokens").is_none());
+	assert!(no_fallback.payload.get("max_completion_tokens").is_none());
+	assert!(override_req.payload.get("thinking").is_none());
+	assert_eq!(thinking_fallback.payload["max_tokens"], 2048);
+	assert_eq!(thinking_fallback.payload["thinking"]["type"], "enabled");
+
+	Ok(())
+}
+
+#[test]
+fn test_adapter_adapters_pass_through_default_max_tokens_anthropic() -> Result<()> {
+	use super::{AnthropicAdapter, MiniMaxAdapter};
+	use crate::impl_pass_through_adapter;
+
+	// -- Setup & Fixtures
+	struct TokenLimitAdapter;
+	impl_pass_through_adapter!(
+		name: TokenLimitAdapter,
+		kind: AdapterKind::MiniMax,
+		key_env: None,
+		endpoint: "https://example.com/v1/",
+		delegate: AnthropicAdapter,
+		unsupported: [embeddings],
+		default_max_tokens: 1024,
+	);
+
+	let target = || ServiceTarget {
+		model: ModelIden::new(AdapterKind::MiniMax, "claude-3-haiku-20240307"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: Endpoint::from_static("https://example.com/v1/"),
+	};
+	let client = ChatOptions::default().with_max_tokens(512);
+	let per_call = ChatOptions::default().with_max_tokens(2048);
+	let extra_body = per_call.clone().with_extra_body(serde_json::json!({"max_tokens": 4096}));
+
+	// -- Exec & Check
+	for (client_options, chat_options, expected) in [
+		(None, None, 1024),
+		(Some(&client), None, 512),
+		(Some(&client), Some(&per_call), 2048),
+		(Some(&client), Some(&extra_body), 4096),
+	] {
+		let request = TokenLimitAdapter::to_web_request_data(
+			target(),
+			ServiceType::ChatStream,
+			ChatRequest::from_user("hello"),
+			ChatOptionsSet::default()
+				.with_client_options(client_options)
+				.with_chat_options(chat_options),
+		)?;
+		assert_eq!(request.payload["max_tokens"], expected);
+		assert_eq!(request.payload["stream"], true);
+	}
+
+	let no_fallback = MiniMaxAdapter::to_web_request_data(
+		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	assert_eq!(no_fallback.payload["max_tokens"], 4096);
+
+	Ok(())
+}
+
+#[test]
 fn test_api_route_dispatch_preserves_model_and_uses_gateway_endpoint() -> Result<()> {
 	for model_name in ["gpt-6.1-sol", "claude-fable-5-1", "vendor/model-id"] {
 		let namespaced = format!("api_route::{model_name}");

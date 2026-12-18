@@ -1,5 +1,5 @@
 use crate::ModelIden;
-use crate::adapter::adapters::openai::{OpenAIAdapter, ToWebRequestDataOptions};
+use crate::adapter::adapters::openai::{OpenAIAdapter, OpenAIToWebRequestOptions};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{ChatOptionsSet, ChatRequest, ChatResponse, ChatStreamResponse};
 use crate::embed::{EmbedOptionsSet, EmbedRequest, EmbedResponse};
@@ -54,7 +54,7 @@ impl Adapter for OmlxAdapter {
 		options_set: ChatOptionsSet<'_, '_>,
 	) -> Result<WebRequestData> {
 		// for omlx, we allow no api keys
-		let options = ToWebRequestDataOptions {
+		let options = OpenAIToWebRequestOptions {
 			allow_no_api_key: true,
 			..Default::default()
 		};

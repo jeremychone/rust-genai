@@ -7,7 +7,7 @@ use super::cache_policy::{
 use super::schema::{OpenAiResponseFormatPlan, response_format_plan, tool_parameters_schema};
 use crate::adapter::adapters::openai::OpenAIAdapter;
 use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail};
-use crate::adapter::{AdapterDispatcher, AdapterKind, ServiceType, WebRequestData};
+use crate::adapter::{AdapterDispatcher, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
 	BinarySource, CacheControl, ChatOptionsSet, ChatRequest, ChatRole, ContentPart, ReasoningEffort, ToolChoice, Usage,
 };
@@ -84,6 +84,16 @@ fn openai_tool_choice(tool_choice: Option<&ToolChoice>) -> Option<Value> {
 
 /// Support functions for other adapters that share OpenAI APIs
 impl OpenAIAdapter {
+	pub(in crate::adapter::adapters) fn to_web_request_data_with_options(
+		target: ServiceTarget,
+		service_type: ServiceType,
+		chat_req: ChatRequest,
+		options_set: ChatOptionsSet<'_, '_>,
+		custom: ToWebRequestOptions,
+	) -> Result<WebRequestData> {
+		Self::util_to_web_request_data(target, service_type, chat_req, options_set, Some(custom.into()))
+	}
+
 	pub(in crate::adapter::adapters) fn util_get_service_url(
 		_model: &ModelIden,
 		service_type: ServiceType,
@@ -117,7 +127,7 @@ impl OpenAIAdapter {
 		service_type: ServiceType,
 		chat_req: ChatRequest,
 		options_set: ChatOptionsSet<'_, '_>,
-		custom: Option<ToWebRequestDataOptions>,
+		custom: Option<OpenAIToWebRequestOptions>,
 	) -> Result<WebRequestData> {
 		let ServiceTarget { model, auth, endpoint } = target;
 		let (_, model_name) = model.model_name.namespace_and_name();
@@ -659,7 +669,7 @@ impl OpenAIAdapter {
 /// provider-specific request-body behavior. They are not general chat
 /// settings, and each field is opt-in.
 #[derive(Default)]
-pub struct ToWebRequestDataOptions {
+pub struct OpenAIToWebRequestOptions {
 	/// Optional fallback for providers that requires max tokens.
 	///
 	/// The Fireworks adapter uses this only when no effective `max_tokens` option
@@ -686,6 +696,19 @@ pub struct ToWebRequestDataOptions {
 	/// this false, so their payloads do not gain a `thinking` field.
 	pub managed_body_thinking: bool,
 }
+
+// region:    --- Froms
+
+impl From<ToWebRequestOptions> for OpenAIToWebRequestOptions {
+	fn from(options: ToWebRequestOptions) -> Self {
+		Self {
+			default_max_tokens: options.default_max_tokens,
+			..Default::default()
+		}
+	}
+}
+
+// endregion: --- Froms
 
 // region:    --- Support
 
