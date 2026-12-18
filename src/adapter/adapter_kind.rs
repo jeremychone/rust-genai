@@ -184,6 +184,9 @@ pub enum AdapterKind {
 	/// Example: `atlara::DeepSeek-V4.1-Flash`. Website: <https://atlara.ai>.
 	/// Uses `ATLARA_API_KEY`.
 	Atlara,
+	/// Cheaper Inference via the OpenAI-compatible Chat Completions and Embeddings APIs.
+	/// Use `cheaper_inference::gpt-5.4-mini` and `CHEAPER_INFERENCE_API_KEY`.
+	CheaperInference,
 
 	/// IteraCompute: OpenAI-compatible multi-model gateway, selected via the `iteracompute::` namespace.
 	/// Example: `iteracompute::deepseek/deepseek-v4.1-flash`. Website: <https://iteracompute.com>.
@@ -263,6 +266,7 @@ adapter_kind_str_maps! {
 	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
 	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
 	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
+	CheaperInference   => "CheaperInference",   "cheaper_inference",   adapters::all_adapters::CheaperInferenceAdapter;
 	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
 	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;

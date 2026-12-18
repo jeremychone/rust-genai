@@ -24,7 +24,7 @@ Also, now [v0.8.0-alpha/rc](https://crates.io/crates/genai/versions) in developm
 
 Supports many models and providers out of the box, including **Ollama** for local execution.
 
-Out-of-the-box providers and adapters: `openai`, `openai_resp`, `anthropic`, `gemini`, `gemini_ix`, `omlx`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`, `cohere`, `nebius`, `mimo`, `deepseek`, `mistral`, `minimax`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot` (moonshot.cn), `kimi` (moonshot.ai), `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `iteracompute`, `kunavo`, `hopscotch`, `atlascloud`, `xai`
+Out-of-the-box providers and adapters: `openai`, `openai_resp`, `anthropic`, `gemini`, `gemini_ix`, `omlx`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`, `cohere`, `nebius`, `mimo`, `deepseek`, `mistral`, `minimax`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot` (moonshot.cn), `kimi` (moonshot.ai), `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `iteracompute`, `kunavo`, `hopscotch`, `atlascloud`, `xai`
 
 Common models from OpenAI, Anthropic, and Gemini can be accessed by name, such as `gpt-6-luna`, `claude-...`, or `gemini-...`, and the appropriate adapter will be selected.
 
@@ -146,6 +146,7 @@ You can force a specific adapter by using the `adapter_kind::model_name` syntax.
 - `morse::deepseek/deepseek-v4.1-flash` (Forces **Morse** adapter)
 - `impact_relay::qwen3.8-27b-free` (Forces **Impact Relay** adapter)
 - `atlara::DeepSeek-V4.1-Flash` (Forces **Atlara** adapter)
+- `cheaper_inference::gpt-5.4-mini` (Forces **Cheaper Inference** with `CHEAPER_INFERENCE_API_KEY`)
 - `iteracompute::deepseek/deepseek-v4.1-flash` (Forces **IteraCompute** adapter)
 - `infer::infer/gpt-6.2-sol:low-cost` (Forces **Infer** adapter)
 - `kunavo::claude-haiku-4-5` (Forces **Kunavo** adapter)

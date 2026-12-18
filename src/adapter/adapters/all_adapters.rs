@@ -320,6 +320,16 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
+// -- Cheaper Inference
+pub struct CheaperInferenceAdapter;
+impl_pass_through_adapter!(
+	name: CheaperInferenceAdapter,
+	kind: AdapterKind::CheaperInference,
+	key_env: Some("CHEAPER_INFERENCE_API_KEY"),
+	endpoint: "https://api.cheaperinference.com/v1/",
+	delegate: OpenAIAdapter,
+);
+
 // -- Atlara
 pub struct AtlaraAdapter;
 impl_pass_through_adapter!(
