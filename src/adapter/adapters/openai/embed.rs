@@ -2,9 +2,10 @@
 //! API Documentation: <https://platform.openai.com/docs/api-reference/embeddings>
 
 use crate::adapter::adapters::support::get_api_key;
-use crate::adapter::{Adapter, ServiceType, WebRequestData, adapters};
+use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData, adapters};
 use crate::chat::Usage;
 use crate::embed::{EmbedOptionsSet, EmbedRequest, EmbedResponse, Embedding};
+use crate::resolver::AuthData;
 use crate::webc::WebResponse;
 use crate::{Error, Headers, ModelIden, Result, ServiceTarget};
 use serde::{Deserialize, Serialize};
@@ -96,13 +97,14 @@ pub fn to_embed_request_data(
 	options_set: EmbedOptionsSet<'_, '_>,
 ) -> Result<WebRequestData> {
 	let ServiceTarget { model, auth, .. } = service_target;
-	let api_key = get_api_key(auth, &model)?;
-
-	// Build headers
-	let mut headers = Headers::from(vec![
-		("Authorization".to_string(), format!("Bearer {api_key}")),
-		("Content-Type".to_string(), "application/json".to_string()),
-	]);
+	// NOTE: Only for the OpenAI kind itself, whose default auth is `AuthData::FromEnv`, so `AuthData::None`
+	//       means the caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
+	let allow_anonymous = matches!(auth, AuthData::None) && matches!(model.adapter_kind, AdapterKind::OpenAI);
+	let mut headers = Headers::from(("Content-Type", "application/json"));
+	if !allow_anonymous {
+		let api_key = get_api_key(auth, &model)?;
+		headers.merge(("Authorization".to_string(), format!("Bearer {api_key}")));
+	}
 
 	// Add custom headers from options
 	if let Some(custom_headers) = options_set.headers() {
@@ -194,7 +196,7 @@ pub fn to_embed_response(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::adapter::AdapterKind;
+	use crate::resolver::Endpoint;
 	use reqwest::StatusCode;
 
 	fn embed_response(embedding: serde_json::Value) -> Result<EmbedResponse> {
@@ -227,6 +229,70 @@ mod tests {
 		let response = embed_response(serde_json::json!(encoded)).expect("base64 embedding");
 
 		assert_eq!(response.embeddings[0].vector, vec![1.0, -2.5]);
+	}
+
+	fn embed_web_req(auth: AuthData) -> Result<WebRequestData> {
+		embed_web_req_for_kind(AdapterKind::OpenAI, auth)
+	}
+
+	fn embed_web_req_for_kind(kind: AdapterKind, auth: AuthData) -> Result<WebRequestData> {
+		let target = ServiceTarget {
+			model: ModelIden::new(kind, "text-embedding-3-small"),
+			auth,
+			endpoint: Endpoint::from_static("https://keyless.example.com/v1/"),
+		};
+
+		to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_auth_none_omits_authorization_header() -> Result<()> {
+		let web_req = embed_web_req(AuthData::None)?;
+
+		assert!(web_req.headers.get("Authorization").is_none());
+		assert_eq!(web_req.headers.get("Content-Type"), Some("application/json"));
+
+		Ok(())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_auth_key_sets_authorization_header() -> Result<()> {
+		let web_req = embed_web_req(AuthData::from_single("test-key"))?;
+
+		assert_eq!(web_req.headers.get("Authorization"), Some("Bearer test-key"));
+
+		Ok(())
+	}
+
+	#[test]
+	fn test_to_embed_request_data_missing_env_still_fails() {
+		let res = embed_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET"));
+
+		assert!(matches!(
+			res,
+			Err(Error::Resolver {
+				resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { .. },
+				..
+			})
+		));
+	}
+
+	#[test]
+	fn test_to_embed_request_data_auth_none_still_fails_for_delegating_adapter() {
+		for kind in [AdapterKind::Groq, AdapterKind::Custom(0)] {
+			let res = embed_web_req_for_kind(kind, AuthData::None);
+
+			assert!(
+				matches!(
+					res,
+					Err(Error::Resolver {
+						resolver_error: crate::resolver::Error::ResolverAuthDataNotSingleValue,
+						..
+					})
+				),
+				"{kind:?} must still require a key"
+			);
+		}
 	}
 
 	#[test]

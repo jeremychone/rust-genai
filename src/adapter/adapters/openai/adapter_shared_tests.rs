@@ -1,4 +1,4 @@
-use super::{OpenAIAdapter, ToWebRequestDataOptions};
+use super::{OpenAIAdapter, OpenAIToWebRequestOptions};
 use crate::adapter::AdapterKind;
 use crate::chat::{
 	CacheControl, ChatMessage, ChatOptions, ChatOptionsSet, ChatRequest, ContentPart, MessageContent, Tool, ToolCall,
@@ -9,6 +9,22 @@ use crate::{ModelIden, ServiceTarget};
 use serde_json::{Value, json};
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+#[test]
+fn test_kunavo_lists_only_chat_models_without_filtering_custom_endpoints() -> Result<()> {
+	let body = json!({"data": [
+		{"id": "claude-haiku-4-5", "kunavo": {"endpoint": "chat"}},
+		{"id": "video-model", "kunavo": {"endpoint": "video"}},
+		{"id": "unclassified"},
+		{"id": "gpt-5-5", "kunavo": {"endpoint": "chat"}}
+	]});
+
+	let chat = OpenAIAdapter::parse_model_names(AdapterKind::Kunavo, body.clone())?;
+	assert_eq!(chat, ["claude-haiku-4-5", "gpt-5-5"]);
+	let all = OpenAIAdapter::parse_model_names(AdapterKind::Custom(1), body)?;
+	assert_eq!(all, ["claude-haiku-4-5", "video-model", "unclassified", "gpt-5-5"]);
+	Ok(())
+}
 
 #[test]
 fn test_cache_control_without_eligible_content_does_not_fail_chat_completion() -> Result<()> {
@@ -695,8 +711,8 @@ fn target(model_name: &str) -> ServiceTarget {
 	}
 }
 
-fn managed_options() -> ToWebRequestDataOptions {
-	ToWebRequestDataOptions {
+fn managed_options() -> OpenAIToWebRequestOptions {
+	OpenAIToWebRequestOptions {
 		managed_body_thinking: true,
 		..Default::default()
 	}
@@ -705,7 +721,7 @@ fn managed_options() -> ToWebRequestDataOptions {
 fn payload(
 	model_name: &str,
 	options_set: ChatOptionsSet<'_, '_>,
-	custom: Option<ToWebRequestDataOptions>,
+	custom: Option<OpenAIToWebRequestOptions>,
 ) -> Result<Value> {
 	Ok(OpenAIAdapter::util_to_web_request_data(
 		target(model_name),
@@ -790,3 +806,76 @@ fn test_openai_stream_include_usage_opt_in() {
 	let with_usage = build(ChatOptions::default().with_include_usage(true));
 	assert_eq!(with_usage["stream_options"], json!({"include_usage": true}));
 }
+
+// region:    --- Anonymous Auth
+
+fn openai_chat_web_req(auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
+	openai_chat_web_req_for_kind(AdapterKind::OpenAI, auth)
+}
+
+fn openai_chat_web_req_for_kind(kind: AdapterKind, auth: AuthData) -> crate::Result<crate::adapter::WebRequestData> {
+	use crate::adapter::{Adapter, ServiceType};
+
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "some-model"),
+		auth,
+		endpoint: Endpoint::from_static("https://keyless.example.com/v1/"),
+	};
+	OpenAIAdapter::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)
+}
+
+#[test]
+fn test_openai_chat_auth_none_omits_authorization_header() -> Result<()> {
+	let web_req = openai_chat_web_req(AuthData::None)?;
+
+	assert!(web_req.headers.get("Authorization").is_none());
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_chat_auth_key_sets_authorization_header() -> Result<()> {
+	let web_req = openai_chat_web_req(AuthData::from_single("test-key"))?;
+
+	assert_eq!(web_req.headers.get("Authorization"), Some("Bearer test-key"));
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_chat_auth_missing_env_still_fails() {
+	let res = openai_chat_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET"));
+
+	assert!(matches!(
+		res,
+		Err(crate::Error::Resolver {
+			resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { .. },
+			..
+		})
+	));
+}
+
+#[test]
+fn test_openai_chat_auth_none_still_fails_for_delegating_adapter() {
+	for kind in [AdapterKind::Groq, AdapterKind::Custom(0)] {
+		let res = openai_chat_web_req_for_kind(kind, AuthData::None);
+
+		assert!(
+			matches!(
+				res,
+				Err(crate::Error::Resolver {
+					resolver_error: crate::resolver::Error::ResolverAuthDataNotSingleValue,
+					..
+				})
+			),
+			"{kind:?} must still require a key"
+		);
+	}
+}
+
+// endregion: --- Anonymous Auth

@@ -9,12 +9,14 @@ use crate::webc::StreamRequest as RequestBuilder;
 use crate::webc::{WebClient, WebResponse};
 use crate::{Error, Headers, ModelIden, Result, ServiceTarget};
 use serde_json::json;
+use std::sync::LazyLock;
 use value_ext::JsonValueExt;
 
 pub struct OpenCodeGoAdapter;
 
 impl OpenCodeGoAdapter {
 	pub const API_KEY_DEFAULT_ENV_NAME: &str = "OPENCODE_GO_API_KEY";
+	const SESSION_HEADER_NAME: &str = "x-opencode-session";
 }
 
 // region:    --- OpenCodeGoModelKind
@@ -84,15 +86,20 @@ impl Adapter for OpenCodeGoAdapter {
 		let ServiceTarget { endpoint, auth, model } = target;
 		let (_, model_name) = model.model_name.namespace_and_name();
 		let model_kind = OpenCodeGoModelKind::from_model_name(model_name);
+		let session_id = session_id(&options_set);
 
 		match model_kind {
-			OpenCodeGoModelKind::OpenAI => OpenAIAdapter::util_to_web_request_data(
-				ServiceTarget { endpoint, auth, model },
-				service_type,
-				chat_req,
-				options_set,
-				None,
-			),
+			OpenCodeGoModelKind::OpenAI => {
+				let mut web_req_data = OpenAIAdapter::util_to_web_request_data(
+					ServiceTarget { endpoint, auth, model },
+					service_type,
+					chat_req,
+					options_set,
+					None,
+				)?;
+				web_req_data.headers.merge((Self::SESSION_HEADER_NAME.to_string(), session_id));
+				Ok(web_req_data)
+			}
 			OpenCodeGoModelKind::Anthropic => {
 				let model_name = model_name.to_string();
 
@@ -138,7 +145,8 @@ impl Adapter for OpenCodeGoAdapter {
 
 				// MiniMax /v1/messages requires `x-api-key` (Bearer returns 401).
 				let api_key = get_api_key(auth, &model)?;
-				let headers = Headers::from(("x-api-key".to_string(), api_key));
+				let mut headers = Headers::from(("x-api-key".to_string(), api_key));
+				headers.merge((Self::SESSION_HEADER_NAME.to_string(), session_id));
 
 				let url = Self::get_service_url(&model, service_type, endpoint)?;
 
@@ -199,6 +207,24 @@ impl Adapter for OpenCodeGoAdapter {
 		})
 	}
 }
+
+// region:    --- Support
+
+/// Fallback session id, shared by every request of this process so that routing and prompt caching stay stable.
+static PROCESS_SESSION_ID: LazyLock<String> = LazyLock::new(|| format!("ses_{}", uuid::Uuid::new_v4().simple()));
+
+/// OpenCode Go rejects chat requests without a session id (HTTP 400 `MissingSessionID`).
+/// Use the caller's `prompt_cache_key` (a stable per-conversation value) when set, else the process-wide id.
+/// A caller can still override it with a lowercase `x-opencode-session` entry in `ChatOptions::with_extra_headers`
+/// (header names are matched case-sensitively).
+fn session_id(options_set: &ChatOptionsSet<'_, '_>) -> String {
+	options_set
+		.prompt_cache_key()
+		.map(str::to_string)
+		.unwrap_or_else(|| PROCESS_SESSION_ID.clone())
+}
+
+// endregion: --- Support
 
 // region:    --- Tests
 
@@ -406,6 +432,49 @@ mod tests {
 				assert_eq!(feature, "embeddings");
 			}
 			_ => panic!("Expected AdapterNotSupported error"),
+		}
+	}
+
+	fn session_header(data: &WebRequestData) -> Option<&str> {
+		data.headers.get("x-opencode-session")
+	}
+
+	#[test]
+	fn test_session_header_present_on_both_paths() {
+		for model_name in ["glm-5", "minimax-m2.5"] {
+			for service_type in [ServiceType::Chat, ServiceType::ChatStream] {
+				let data = make_request(model_name, service_type);
+				let session = session_header(&data);
+				assert!(
+					session.is_some_and(|s| s.starts_with("ses_")),
+					"{model_name} should send x-opencode-session: {session:?}"
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn test_session_header_is_stable_across_requests() {
+		let first = make_request("glm-5", ServiceType::Chat);
+		let second = make_request("minimax-m2.5", ServiceType::Chat);
+
+		assert_eq!(session_header(&first), session_header(&second));
+	}
+
+	#[test]
+	fn test_session_header_uses_prompt_cache_key_when_set() {
+		let options = ChatOptions::default().with_prompt_cache_key("conversation-42");
+
+		for model_name in ["glm-5", "minimax-m2.5"] {
+			let data = OpenCodeGoAdapter::to_web_request_data(
+				test_target(model_name),
+				ServiceType::Chat,
+				ChatRequest::from_user("hello"),
+				ChatOptionsSet::default().with_chat_options(Some(&options)),
+			)
+			.expect("to_web_request_data should succeed");
+
+			assert_eq!(session_header(&data), Some("conversation-42"), "{model_name}");
 		}
 	}
 }

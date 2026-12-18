@@ -192,6 +192,30 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Morse Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::ImpactRelay => {
+				type A = crate::adapter::adapters::all_adapters::[<ImpactRelay Adapter>];
+				$body
+			}
+			crate::adapter::AdapterKind::Atlara => {
+				type A = crate::adapter::adapters::all_adapters::[<Atlara Adapter>];
+				$body
+			}
+			crate::adapter::AdapterKind::IteraCompute => {
+				type A = crate::adapter::adapters::all_adapters::[<IteraCompute Adapter>];
+				$body
+			}
+			crate::adapter::AdapterKind::Infer => {
+				type A = crate::adapter::adapters::all_adapters::[<Infer Adapter>];
+				$body
+			}
+			crate::adapter::AdapterKind::Kunavo => {
+				type A = crate::adapter::adapters::all_adapters::[<Kunavo Adapter>];
+				$body
+			}
+			crate::adapter::AdapterKind::Hopscotch => {
+				type A = crate::adapter::adapters::all_adapters::[<Hopscotch Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];

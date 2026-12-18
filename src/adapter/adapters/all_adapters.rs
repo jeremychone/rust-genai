@@ -43,6 +43,9 @@ pub use super::zai::ZaiAdapter;
 // -- Omlx (OpenAI protocol with reasoning template extension)
 pub use super::omlx::OmlxAdapter;
 
+// -- Infer (OpenAI protocol, chat models only in the model list)
+pub use super::infer::InferAdapter;
+
 // -- Custom (the genai_n:: special adapter)
 pub use super::custom::CustomAdapter;
 
@@ -70,7 +73,7 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
-// -- Aliyun
+// -- Aliyun/International
 pub struct QwenCloudAdapter;
 impl_pass_through_adapter!(
 	name: QwenCloudAdapter,
@@ -114,6 +117,7 @@ impl_pass_through_adapter!(
 	endpoint: "https://api.deepseek.com/v1/",
 	delegate: OpenAIAdapter,
 	managed_body_thinking: true,
+	default_max_tokens: 364000,
 );
 
 pub struct MistralAdapter;
@@ -302,6 +306,59 @@ impl_pass_through_adapter!(
 	kind: AdapterKind::Morse,
 	key_env: Some("MORSE_API_KEY"),
 	endpoint: "https://inference.trymorse.ai/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
+// -- Impact Relay
+pub struct ImpactRelayAdapter;
+impl_pass_through_adapter!(
+	name: ImpactRelayAdapter,
+	kind: AdapterKind::ImpactRelay,
+	key_env: Some("IMPACT_RELAY_API_KEY"),
+	endpoint: "https://api.impact-relay.com/v1/",
+	delegate: OpenAIAdapter,
+);
+
+// -- Atlara
+pub struct AtlaraAdapter;
+impl_pass_through_adapter!(
+	name: AtlaraAdapter,
+	kind: AdapterKind::Atlara,
+	key_env: Some("ATLARA_API_KEY"),
+	endpoint: "https://api.atlara.ai/v1/",
+	delegate: OpenAIAdapter,
+);
+
+// -- IteraCompute
+pub struct IteraComputeAdapter;
+impl_pass_through_adapter!(
+	name: IteraComputeAdapter,
+	kind: AdapterKind::IteraCompute,
+	key_env: Some("ITERACOMPUTE_API_KEY"),
+	endpoint: "https://api.iteracompute.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
+// -- Kunavo
+pub struct KunavoAdapter;
+impl_pass_through_adapter!(
+	name: KunavoAdapter,
+	kind: AdapterKind::Kunavo,
+	key_env: Some("KUNAVO_API_KEY"),
+	endpoint: "https://api.kunavo.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
+// -- Hopscotch
+pub struct HopscotchAdapter;
+impl_pass_through_adapter!(
+	name: HopscotchAdapter,
+	kind: AdapterKind::Hopscotch,
+	key_env: Some("HOPSCOTCH_API_KEY"),
+	endpoint: "https://api.hopscotchlabs.ai/v1/",
 	delegate: OpenAIAdapter,
 	unsupported: [embeddings],
 );

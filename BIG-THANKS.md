@@ -6,6 +6,20 @@ _If I forgot your PR, feel free to submit a PR_
 
 ## v0.8.0 (in Alpha release)
 
+- [VimalDharshan](https://github.com/VimalDharshan)
+  - [#422](https://github.com/jeremychone/rust-genai/pull/422) fix(openai_resp): end a stream with an error when it has no readable terminal event
+  - [#421](https://github.com/jeremychone/rust-genai/pull/421) fix(opencode_go): send x-opencode-session header on chat requests
+  - [#420](https://github.com/jeremychone/rust-genai/pull/420) feat(openai): allow keyless OpenAI-compatible endpoints with AuthData::None
+- [sachinkrgarg](https://github.com/sachinkrgarg)
+  - [#433](https://github.com/jeremychone/rust-genai/pull/433) feat(adapter): add Atlara OpenAI-compatible adapter
+- [v3rysp3d](https://github.com/v3rysp3d)
+  - [#427](https://github.com/jeremychone/rust-genai/pull/427) fix(bedrock): sign the port in the SigV4 host header
+- [regimen9u](https://github.com/regimen9u)
+  - [#423](https://github.com/jeremychone/rust-genai/pull/423) feat(adapter): add Impact Relay OpenAI-compatible adapter
+- [1AbdullahButt](https://github.com/1AbdullahButt)
+  - [#419](https://github.com/jeremychone/rust-genai/pull/419) fix(ollama): send each tool response as its own tool message
+- [aldiyen](https://github.com/aldiyen)
+  - [#416](https://github.com/jeremychone/rust-genai/pull/416) fix(anthropic): send each model the thinking opt-out it accepts for ReasoningEffort::Zero
 - [ropoctl](https://github.com/ropoctl)
   - [#403](https://github.com/jeremychone/rust-genai/pull/403) feat(chat): separate stream accumulation from provider opt-ins, and retain response metadata automatically
 

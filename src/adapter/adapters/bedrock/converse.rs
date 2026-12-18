@@ -316,12 +316,10 @@ fn publisher_additional_fields(
 	include_reasoning: bool,
 ) -> Result<Option<Value>> {
 	let fields = match publisher {
-		BedrockPublisher::Anthropic => match effort {
-			// Bedrock rejects `thinking.type: disabled` (unlike the Anthropic API), so `Zero` sends
-			// nothing; models with thinking on by default (e.g., Opus 5) keep their default there.
-			ReasoningEffort::Zero => None,
-			effort => anthropic_reasoning_fields(anthropic_model_name(model_name), effort, include_reasoning)?,
-		},
+		// Same fields as the Anthropic API, `Zero`'s per-model thinking opt-out included.
+		BedrockPublisher::Anthropic => {
+			anthropic_reasoning_fields(anthropic_model_name(model_name), effort, include_reasoning)?
+		}
 		BedrockPublisher::AmazonNova => {
 			// Nova 2 takes `reasoningConfig { type, maxReasoningEffort }` (required when enabled).
 			// Reasoning is off by default, so `Zero` sends nothing; Nova 1 and Titan (also `amazon.*`)
@@ -820,7 +818,7 @@ mod tests {
 			json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "high" } })
 		);
 		assert_eq!(high_payload["inferenceConfig"], json!({ "maxTokens": 128_000 }));
-		// Opus 5 rejects `thinking.type: disabled`, so `Zero` sends no reasoning fields.
+		// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`: no reasoning fields.
 		assert_eq!(zero_payload.get("additionalModelRequestFields"), None);
 		Ok(())
 	}
@@ -870,6 +868,50 @@ mod tests {
 		);
 		assert_eq!(explicit["inferenceConfig"], json!({ "temperature": 0.5 }));
 		assert!(explicit.get("additionalModelRequestFields").is_none());
+		Ok(())
+	}
+
+	#[test]
+	fn anthropic_zero_effort_sends_the_model_thinking_opt_out() -> Result<()> {
+		// -- Setup & Fixtures
+		let zero = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Zero);
+
+		for (model, expected) in [
+			(
+				"us.anthropic.claude-opus-5",
+				Some(json!({ "thinking": { "type": "disabled" } })),
+			),
+			(
+				"us.anthropic.claude-haiku-5-5",
+				Some(json!({ "thinking": { "type": "disabled" } })),
+			),
+			(
+				"us.anthropic.claude-sonnet-5-5",
+				Some(json!({ "thinking": { "type": "between_tools" } })),
+			),
+			("us.anthropic.claude-sonnet-4-5-20250929-v1:0", None),
+		] {
+			// -- Exec
+			let payload = payload_for(model, ChatRequest::new(vec![ChatMessage::user("hi")]), &zero)?;
+
+			// -- Check
+			assert_eq!(
+				payload.get("additionalModelRequestFields"),
+				expected.as_ref(),
+				"{model}"
+			);
+		}
+
+		// A `-zero` model-name suffix resolves to the same opt-out.
+		let suffix = payload_for(
+			"us.anthropic.claude-opus-5-zero",
+			ChatRequest::new(vec![ChatMessage::user("hi")]),
+			&ChatOptions::default(),
+		)?;
+		assert_eq!(
+			suffix["additionalModelRequestFields"],
+			json!({ "thinking": { "type": "disabled" } })
+		);
 		Ok(())
 	}
 

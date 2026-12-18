@@ -29,3 +29,23 @@ These changes apply to Converse and ConverseStream with both API-key and SigV4 a
 - **Output limits:** If `max_tokens` is unset, `amazon.*` and OpenAI models on Bedrock now use the model's default output limit instead of the adapter's previous 5,000- and 16,384-token defaults, respectively. The model default may be lower than its maximum. Anthropic model-specific defaults are unchanged.
 
 - **Preserving the previous limits:** Set `ChatOptions::with_max_tokens(5_000)` for `amazon.*` models or `ChatOptions::with_max_tokens(16_384)` for OpenAI models, where supported. Per-call options override client defaults. Nova still omits `maxTokens`, `temperature`, and `topP` at high reasoning effort, including when that effort comes from a suffix.
+
+## OpenAI Responses stream termination
+
+A Responses stream that closes without a terminal event now ends with `Error::StreamParse` ("stream ended before a terminal event ...") instead of a normal `End`, so a cut answer no longer looks complete. An unreadable `response.failed` frame ends with an error too.
+
+- `[DONE]`, sent by some Responses-compatible endpoints, still ends cleanly.
+- An unreadable `response.completed` or `response.incomplete` frame still keeps the text and streamed tool calls gathered so far and ends cleanly.
+- A transport or HTTP error now ends the stream, so a later poll no longer adds a second, misleading terminal-event error.
+
+Handle the error where a streamed answer may be cut off.
+
+## Reasoning off on Anthropic and Bedrock
+
+`ReasoningEffort::Zero` now sends each Claude model the `thinking` opt-out it accepts, instead of a `disabled` value that some models reject with a 400. This applies to the Anthropic adapter and to Converse on Bedrock.
+
+- Opus 5, Sonnet 5 and Haiku 5.5 take `{"type": "disabled"}`.
+- Sonnet 5.5 takes `{"type": "between_tools"}`, so it still thinks between tool calls.
+- Opus 5.5, Fable and Mythos, and any release newer than each family's newest table entry, omit `thinking` and keep the model default; they cannot turn thinking off.
+
+Use any non-`Zero` effort to keep reasoning on.

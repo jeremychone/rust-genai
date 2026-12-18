@@ -24,11 +24,31 @@ pub(in crate::adapter::adapters) struct AnthropicModelCapabilities {
 	pub supports_max_effort: bool,
 	pub supports_xhigh_effort: bool,
 	pub supports_adaptive_thinking: bool,
-	pub thinking_enabled_by_default: bool,
+	pub thinking_off: AnthropicThinkingOff,
 	pub supports_legacy_budget_thinking: bool,
 	/// `false` when the model only accepts default sampling values (no `temperature` or `top_p`).
 	pub supports_sampling_params: bool,
 	pub max_tokens: AnthropicMaxTokens,
+}
+
+/// How `ReasoningEffort::Zero` turns thinking off, per Anthropic's "what each model does with each
+/// thinking value" table: <https://platform.claude.com/docs/en/build-with-claude/thinking>.
+///
+/// A family's releases newer than its newest table entry (Opus 5.5, Sonnet 5.5, Haiku 5.5) get
+/// `Unsupported`: omitting `thinking` may leave thinking on, but never gets the 400 that a rejected
+/// value would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::adapter::adapters) enum AnthropicThinkingOff {
+	/// Thinking is off by default (pre-5 models): omit `thinking`.
+	OffByDefault,
+	/// Send `thinking: {"type": "disabled"}` (Opus 5, Sonnet 5, Haiku 5.5).
+	Disabled,
+	/// Send `thinking: {"type": "between_tools"}`, which drops up-front thinking (Sonnet 5.5, which
+	/// rejects `disabled`).
+	BetweenTools,
+	/// Thinking can't be turned off and `disabled` is rejected (Opus 5.5, Fable, Mythos): omit
+	/// `thinking`, leaving the model's default.
+	Unsupported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +132,7 @@ impl<'a> AnthropicModel<'a> {
 			supports_max_effort,
 			supports_xhigh_effort,
 			supports_adaptive_thinking,
-			thinking_enabled_by_default: self.thinking_enabled_by_default(),
+			thinking_off: self.thinking_off(),
 			supports_legacy_budget_thinking: !supports_adaptive_thinking,
 			supports_sampling_params: self.supports_sampling_params(),
 			max_tokens: self.max_tokens(),
@@ -223,14 +243,10 @@ impl<'a> AnthropicModel<'a> {
 		}
 	}
 
-	fn thinking_enabled_by_default(&self) -> bool {
+	fn thinking_off(&self) -> AnthropicThinkingOff {
 		match self.family {
-			AnthropicModelFamily::Opus | AnthropicModelFamily::Sonnet => {
-				matches!(self.version(), Some((5, _)))
-			}
-			AnthropicModelFamily::Haiku => self.is_haiku_5_or_later(),
-			AnthropicModelFamily::Fable | AnthropicModelFamily::Mythos => false,
-			AnthropicModelFamily::Unknown => legacy_thinking_enabled_by_default(self.normalized_name),
+			AnthropicModelFamily::Unknown => legacy_thinking_off(self.normalized_name),
+			family => thinking_off_for(family, self.version()),
 		}
 	}
 }
@@ -258,8 +274,33 @@ fn is_date_label(segment: &str) -> bool {
 	segment.len() == 8 && segment.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// Shared by parsed and legacy names, so a custom alias of a known model gets the same rule.
+fn thinking_off_for(family: AnthropicModelFamily, version: Option<(u32, u32)>) -> AnthropicThinkingOff {
+	use AnthropicThinkingOff::*;
+
+	let Some(version) = version else {
+		return match family {
+			AnthropicModelFamily::Fable | AnthropicModelFamily::Mythos => Unsupported,
+			_ => OffByDefault,
+		};
+	};
+	match family {
+		_ if version < (5, 0) => OffByDefault,
+		AnthropicModelFamily::Opus if version < (5, 5) => Disabled,
+		AnthropicModelFamily::Sonnet if version < (5, 5) => Disabled,
+		AnthropicModelFamily::Sonnet if version <= (5, 5) => BetweenTools,
+		AnthropicModelFamily::Haiku if version <= (5, 5) => Disabled,
+		_ => Unsupported,
+	}
+}
+
 fn legacy_opus_version(model_name: &str) -> Option<(u32, u32)> {
-	let version = model_name.split_once("claude-opus-")?.1;
+	legacy_family_version(model_name, "claude-opus-")
+}
+
+/// The `<major>[-<minor>]` after `family_prefix` (e.g. `claude-opus-`); a date stamp is no minor.
+fn legacy_family_version(model_name: &str, family_prefix: &str) -> Option<(u32, u32)> {
+	let version = model_name.split_once(family_prefix)?.1;
 	let major_len = version.bytes().take_while(u8::is_ascii_digit).count();
 	let major = version.get(..major_len)?.parse().ok()?;
 	let remaining = version.get(major_len..)?;
@@ -310,8 +351,20 @@ fn legacy_supports_adaptive_thinking(model_name: &str) -> bool {
 		|| legacy_opus_version(model_name).is_some_and(|version| version >= (4, 7))
 }
 
-fn legacy_thinking_enabled_by_default(model_name: &str) -> bool {
-	model_name.contains("claude-sonnet-5") || model_name.contains("claude-opus-5")
+fn legacy_thinking_off(model_name: &str) -> AnthropicThinkingOff {
+	if legacy_is_fable_or_mythos(model_name) {
+		return AnthropicThinkingOff::Unsupported;
+	}
+	[
+		(AnthropicModelFamily::Opus, "claude-opus-"),
+		(AnthropicModelFamily::Sonnet, "claude-sonnet-"),
+		(AnthropicModelFamily::Haiku, "claude-haiku-"),
+	]
+	.into_iter()
+	.find_map(|(family, prefix)| legacy_family_version(model_name, prefix).map(|version| (family, version)))
+	.map_or(AnthropicThinkingOff::OffByDefault, |(family, version)| {
+		thinking_off_for(family, Some(version))
+	})
 }
 
 // endregion: --- Support

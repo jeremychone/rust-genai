@@ -1,5 +1,5 @@
-use crate::adapter::adapters::openai::{OpenAIAdapter, ToWebRequestDataOptions};
-use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
+use crate::adapter::adapters::openai::OpenAIAdapter;
+use crate::adapter::{Adapter, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{ChatOptionsSet, ChatRequest, ChatResponse, ChatStreamResponse};
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::StreamRequest as RequestBuilder;
@@ -76,12 +76,11 @@ impl Adapter for FireworksAdapter {
 		// NOTE: The `genai` strategy is to set a large max_tokens value, letting the model enforce its own lower limit by default to avoid unpleasant and confusing surprises.
 		//       Users can use [`ChatOptions`] to specify a specific max_tokens value.
 		// NOTE: Some models, like the muse-glimmer-30b, requires to have strict max token, so, we have the get_default_max_token now.
-		let custom = ToWebRequestDataOptions {
+		let custom = ToWebRequestOptions {
 			default_max_tokens: Some(get_default_max_token(&target.model.model_name)),
-			..Default::default()
 		};
 
-		OpenAIAdapter::util_to_web_request_data(target, service_type, chat_req, chat_options, Some(custom))
+		OpenAIAdapter::to_web_request_data_with_options(target, service_type, chat_req, chat_options, custom)
 	}
 
 	fn to_chat_response(
@@ -117,6 +116,7 @@ impl Adapter for FireworksAdapter {
 	}
 }
 
+/// One off to support muse
 fn get_default_max_token(model: &ModelName) -> u32 {
 	if model.contains("muse-glimmer-30b") {
 		CTX_MAX_DEFAULT_MUSE

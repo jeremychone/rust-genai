@@ -1,4 +1,4 @@
-use super::ant_model::AnthropicModelCapabilities;
+use super::ant_model::{AnthropicModelCapabilities, AnthropicThinkingOff};
 use crate::{Result, chat::ReasoningEffort};
 use serde_json::{Map, Value, json};
 use value_ext::JsonValueExt;
@@ -22,12 +22,18 @@ pub(in crate::adapter::adapters) fn insert_anthropic_reasoning(
 	let support_adaptive = capabilities.supports_adaptive_thinking;
 	let support_xhigh = capabilities.supports_xhigh_effort;
 
-	// `Zero` means "no reasoning": emit no `output_config.effort` and no adaptive/legacy
-	// thinking payload. Models where thinking is on by default need an explicit opt-out;
-	// for all others, omitting the `thinking` field already means "off".
+	// `Zero` turns reasoning off as far as the model allows: no `output_config.effort` and no
+	// adaptive/legacy thinking payload, plus the model's opt-out (see `AnthropicThinkingOff`).
+	// `between_tools` (Sonnet 5.5) still thinks between tool calls; `Unsupported` models keep
+	// their default thinking.
 	if matches!(effort, ReasoningEffort::Zero) {
-		if capabilities.thinking_enabled_by_default {
-			payload.x_insert("thinking", json!({"type": "disabled"}))?;
+		let thinking_type = match capabilities.thinking_off {
+			AnthropicThinkingOff::Disabled => Some("disabled"),
+			AnthropicThinkingOff::BetweenTools => Some("between_tools"),
+			AnthropicThinkingOff::OffByDefault | AnthropicThinkingOff::Unsupported => None,
+		};
+		if let Some(thinking_type) = thinking_type {
+			payload.x_insert("thinking", json!({"type": thinking_type}))?;
 		}
 		return Ok(());
 	}

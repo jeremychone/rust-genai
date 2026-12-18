@@ -1,3 +1,5 @@
+type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>; // For tests.
+
 use super::super::AnthropicAdapter;
 use super::*;
 use crate::adapter::{Adapter, AdapterKind, ServiceType};
@@ -139,13 +141,18 @@ fn test_anthropic_reasoning_zero_model_name_suffix() {
 	}
 }
 
-/// `Zero` on every other family must emit no reasoning fields: legacy models
-/// (claude-sonnet-4-5), adaptive-but-off-by-default models (claude-opus-4-6), and
-/// Fable/Mythos, where thinking is always-on and an explicit "disabled" is rejected,
-/// so omission is the only valid payload (see `anthropic_thinking_on_by_default`).
+/// `Zero` must emit no reasoning fields on models that are off by default (claude-sonnet-4-5,
+/// claude-opus-4-6) and on models that can't turn thinking off and reject `disabled` (Opus 5.5,
+/// Fable, Mythos), where omission is the only valid payload (see `AnthropicThinkingOff`).
 #[test]
 fn test_anthropic_reasoning_zero_other_models_omit_thinking() {
-	for model in ["claude-sonnet-4-5", "claude-opus-4-6", "claude-fable-5"] {
+	for model in [
+		"claude-sonnet-4-5",
+		"claude-opus-4-6",
+		"claude-opus-5-5",
+		"claude-fable-5",
+		"claude-mythos-5",
+	] {
 		let chat_options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Zero);
 		let options_set = ChatOptionsSet::default().with_chat_options(Some(&chat_options));
 		let target = ServiceTarget {
@@ -310,4 +317,35 @@ fn test_anthropic_opus_5_reasoning_zero_disables_thinking() {
 		None,
 		"output_config.effort must be omitted"
 	);
+}
+
+/// `Zero` sends each thinking-on-by-default model the opt-out it accepts: `disabled` on Haiku 5.5,
+/// `between_tools` on Sonnet 5.5 (which rejects `disabled`).
+#[test]
+fn test_anthropic_reasoning_zero_sends_model_opt_out() -> Result<()> {
+	for (model, thinking_type) in [("claude-haiku-5-5", "disabled"), ("claude-sonnet-5-5", "between_tools")] {
+		let chat_options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Zero);
+		let options_set = ChatOptionsSet::default().with_chat_options(Some(&chat_options));
+		let target = ServiceTarget {
+			endpoint: AnthropicAdapter::default_endpoint(AdapterKind::Anthropic),
+			auth: AuthData::from_single("test-key"),
+			model: ModelIden::new(AdapterKind::Anthropic, model),
+		};
+
+		let web_req = AnthropicAdapter::to_web_request_data(
+			target,
+			ServiceType::Chat,
+			ChatRequest::from_user("hello"),
+			options_set,
+		)?;
+
+		assert_eq!(
+			web_req.payload["thinking"],
+			json!({"type": thinking_type}),
+			"for {model}"
+		);
+		assert_eq!(web_req.payload.get("output_config"), None, "for {model}");
+	}
+
+	Ok(())
 }

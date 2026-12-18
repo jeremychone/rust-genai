@@ -159,9 +159,10 @@ impl Adapter for OllamaAdapter {
 				let fn_arguments: Value = tc_val.x_take("/function/arguments")?;
 
 				// Generate a call_id if missing (genai requires one)
-				let call_id = tc_val
-					.x_take::<String>("/id")
-					.unwrap_or_else(|_| format!("call_{}", &uuid::Uuid::new_v4().to_string()[..8]));
+				let call_id = tc_val.x_take::<String>("/id").unwrap_or_else(|_| {
+					let short: String = uuid::Uuid::new_v4().simple().to_string().chars().take(8).collect();
+					format!("call_{short}")
+				});
 
 				content.push(ToolCall {
 					call_id,

@@ -176,6 +176,34 @@ pub enum AdapterKind {
 	/// Uses `MORSE_API_KEY`. Embeddings are not supported.
 	Morse,
 
+	/// Impact Relay: OpenAI-compatible gateway for models from many labs, selected via the `impact_relay::` namespace.
+	/// Example: `impact_relay::qwen3.8-27b-free`. Website: <https://impact-relay.com>.
+	/// Uses `IMPACT_RELAY_API_KEY`.
+	ImpactRelay,
+	/// Atlara: local-first, OpenAI-compatible AI API, selected via the `atlara::` namespace.
+	/// Example: `atlara::DeepSeek-V4.1-Flash`. Website: <https://atlara.ai>.
+	/// Uses `ATLARA_API_KEY`.
+	Atlara,
+
+	/// IteraCompute: OpenAI-compatible multi-model gateway, selected via the `iteracompute::` namespace.
+	/// Example: `iteracompute::deepseek/deepseek-v4.1-flash`. Website: <https://iteracompute.com>.
+	/// Uses `ITERACOMPUTE_API_KEY`. Embeddings are not supported.
+	IteraCompute,
+
+	/// Infer: OpenAI-compatible API for GPT, Claude, Gemini and Grok models, selected via the `infer::` namespace.
+	/// The suffix on each model id picks the route: `:low-cost`, `:balanced`, `:stable` or `:official`.
+	/// Example: `infer::infer/gpt-6.2-sol:low-cost`. Website: <https://infer.flow7.org>.
+	/// Uses `INFER_API_KEY`. Embeddings are not supported.
+	Infer,
+
+	/// Kunavo via OpenAI-compatible Chat Completions, e.g. `kunavo::claude-haiku-4-5`.
+	/// Uses [`KUNAVO_API_KEY`](https://kunavo.com/docs/authentication). This adapter supports chat only.
+	Kunavo,
+	/// Hopscotch: OpenAI-compatible LLM router, selected via the `hopscotch::` namespace.
+	/// Example: `hopscotch::z-ai/glm-5.3`. Website: <https://hopscotchlabs.ai>.
+	/// Uses `HOPSCOTCH_API_KEY`. Embeddings are not supported.
+	Hopscotch,
+
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
 
@@ -233,6 +261,12 @@ adapter_kind_str_maps! {
 	UberLlm            => "UberLlm",            "uberllm",             adapters::all_adapters::UberLlmAdapter;
 	Llmtr              => "Llmtr",              "llmtr",               adapters::all_adapters::LlmtrAdapter;
 	Morse              => "Morse",              "morse",               adapters::all_adapters::MorseAdapter;
+	ImpactRelay        => "ImpactRelay",        "impact_relay",        adapters::all_adapters::ImpactRelayAdapter;
+	Atlara             => "Atlara",             "atlara",              adapters::all_adapters::AtlaraAdapter;
+	IteraCompute       => "IteraCompute",       "iteracompute",        adapters::all_adapters::IteraComputeAdapter;
+	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
+	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
+	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

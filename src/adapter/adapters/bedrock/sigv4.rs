@@ -217,7 +217,7 @@ pub(super) fn sign_request(creds: &Credentials, region: &str, url: &str, body: &
 	let host = url_host(url).ok_or_else(|| sign_err(format!("could not extract host from url: {url}")))?;
 
 	// The sig headers to include at signing time. We pass the ones we intend to send.
-	let signing_headers: Vec<(&str, &str)> = vec![("host", host), ("content-type", "application/json")];
+	let signing_headers: Vec<(&str, &str)> = vec![("host", host.as_str()), ("content-type", "application/json")];
 
 	let signable = SignableRequest::new("POST", url, signing_headers.into_iter(), SignableBody::Bytes(body))
 		.map_err(|err| sign_err(format!("signable request: {err}")))?;
@@ -251,12 +251,16 @@ fn sign_err(msg: String) -> Error {
 	}
 }
 
-fn url_host(url: &str) -> Option<&str> {
-	// Minimal host extraction: strip scheme, take up to first '/' or ':' or end.
-	let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
-	let end = without_scheme.find(['/', ':', '?']).unwrap_or(without_scheme.len());
-	let host = &without_scheme[..end];
-	if host.is_empty() { None } else { Some(host) }
+/// The `Host` header value the HTTP client will send for `url`: the host, plus the port unless it is
+/// the scheme's default. SigV4 signs this value, so it must match what is sent (custom endpoints
+/// such as a local gateway or proxy commonly use a non-default port).
+fn url_host(url: &str) -> Option<String> {
+	let url = reqwest::Url::parse(url).ok()?;
+	let host = url.host_str()?;
+	Some(match url.port() {
+		Some(port) => format!("{host}:{port}"),
+		None => host.to_string(),
+	})
 }
 
 #[cfg(test)]
@@ -275,13 +279,31 @@ mod tests {
 	fn extracts_host_from_url() {
 		assert_eq!(
 			url_host("https://bedrock-runtime.us-east-1.amazonaws.com/model/foo/converse"),
-			Some("bedrock-runtime.us-east-1.amazonaws.com")
+			Some("bedrock-runtime.us-east-1.amazonaws.com".to_string())
 		);
 		assert_eq!(
 			url_host("https://bedrock-runtime.us-east-1.amazonaws.com"),
-			Some("bedrock-runtime.us-east-1.amazonaws.com")
+			Some("bedrock-runtime.us-east-1.amazonaws.com".to_string())
 		);
-		assert_eq!(url_host("http://localhost:4566/model/x/converse"), Some("localhost"));
+		// A non-default port is part of the `Host` header the client sends, so it must be signed.
+		assert_eq!(
+			url_host("http://localhost:4566/model/x/converse"),
+			Some("localhost:4566".to_string())
+		);
+		// A default port is not sent in `Host`.
+		assert_eq!(
+			url_host("https://example.com:443/model/x/converse"),
+			Some("example.com".to_string())
+		);
+		assert_eq!(
+			url_host("http://example.com:80/model/x/converse"),
+			Some("example.com".to_string())
+		);
+		// IPv6 literals keep their brackets, as in the `Host` header.
+		assert_eq!(
+			url_host("http://[::1]:4566/model/x/converse"),
+			Some("[::1]:4566".to_string())
+		);
 	}
 
 	#[test]
