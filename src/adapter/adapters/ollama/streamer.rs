@@ -1,4 +1,6 @@
-use crate::adapter::adapters::support::{StreamerCapturedData, StreamerOptions, new_frame_tap};
+use crate::adapter::adapters::support::{
+	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_tokens,
+};
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent};
 use crate::chat::{ChatOptionsSet, PromptTokensDetails, StopReason, ToolCall, Usage};
 use crate::error::BoxError;
@@ -135,14 +137,15 @@ impl<S> OllamaStreamer<S> {
 			self.captured_data.stop_reason = data.x_take::<String>("done_reason").ok();
 
 			if self.options.capture_usage {
-				let prompt_tokens = data.x_get::<i32>("/prompt_eval_count").ok();
+				let model_iden = &self.options.model_iden;
+				let prompt_tokens = usage_tokens(&data, "prompt_eval_count", model_iden)?;
 				// `prompt_eval_cached_count` is the subset of the prompt tokens read
 				// from the KV cache; `prompt_eval_count` is the full input count.
 				// Ref: https://docs.ollama.com/api/usage
-				let cached_tokens = data.x_get::<i32>("/prompt_eval_cached_count").ok().filter(|v| *v > 0);
-				let completion_tokens = data.x_get::<i32>("/eval_count").ok();
+				let cached_tokens = usage_tokens(&data, "prompt_eval_cached_count", model_iden)?.filter(|v| *v > 0);
+				let completion_tokens = usage_tokens(&data, "eval_count", model_iden)?;
 				let total_tokens = match (prompt_tokens, completion_tokens) {
-					(Some(p), Some(c)) => Some(p + c),
+					(Some(p), Some(c)) => Some(sum_usage_tokens(&[p, c], "total_tokens", model_iden)?),
 					_ => None,
 				};
 
@@ -474,6 +477,31 @@ mod tests {
 
 		// -- Check
 		assert!(matches!(event, Some(Err(Error::StreamParse { .. }))), "got {event:?}");
+
+		Ok(())
+	}
+
+	/// A usage total past `i32::MAX` on the done line surfaces as an error, not a panic or wrap.
+	#[tokio::test]
+	async fn test_stream_usage_out_of_range_yields_error() -> Result<()> {
+		// -- Setup & Fixtures
+		let line = json!({"message": {"content": ""}, "done": true, "prompt_eval_count": i32::MAX, "eval_count": 1});
+		let streamer = support_streamer(vec![line.to_string()], ChatOptionsSet::default());
+
+		// -- Exec
+		let res = support_collect_events(streamer).await;
+
+		// -- Check
+		assert!(
+			matches!(
+				res,
+				Err(Error::UsageTokensOutOfRange {
+					field: "total_tokens",
+					..
+				})
+			),
+			"got {res:?}"
+		);
 
 		Ok(())
 	}

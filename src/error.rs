@@ -54,6 +54,10 @@ pub enum Error {
 	#[display("Invalid JSON response element: {info}")]
 	InvalidJsonResponseElement { info: &'static str },
 
+	/// A usage token count, or a sum of counts, is negative or does not fit in `i32`.
+	#[display("Usage token count '{field}' is outside 0..=i32::MAX for model '{model_iden}'")]
+	UsageTokensOutOfRange { model_iden: ModelIden, field: &'static str },
+
 	// -- Auth
 	#[display("Model '{model_iden}' requires an API key.")]
 	RequiresApiKey { model_iden: ModelIden },

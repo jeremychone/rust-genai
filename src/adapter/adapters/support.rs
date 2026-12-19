@@ -6,6 +6,7 @@ use crate::chat::{ChatOptionsSet, FrameCtx, Usage};
 use crate::resolver::AuthData;
 use crate::webc::FrameTap;
 use crate::{Error, Result};
+use serde_json::Value;
 
 pub fn get_api_key(auth: AuthData, model: &ModelIden) -> Result<String> {
 	auth.single_key_value().map_err(|resolver_error| Error::Resolver {
@@ -19,6 +20,41 @@ pub fn new_frame_tap(model_iden: &ModelIden, options_set: &ChatOptionsSet<'_, '_
 	let sink = options_set.raw_frame_sink()?;
 	Some(FrameTap::new(sink, FrameCtx::new(model_iden.clone())))
 }
+
+// region:    --- Usage Tokens
+
+/// Reads the token count at `usage[field]`. Absent, null, or non-integer values read as `None`;
+/// an integer that is negative or does not fit in `i32` is an error rather than a silent `None`.
+pub fn usage_tokens(usage: &Value, field: &'static str, model_iden: &ModelIden) -> Result<Option<i32>> {
+	let Some(number) = usage.get(field).and_then(Value::as_number) else {
+		return Ok(None);
+	};
+	if number.is_f64() {
+		return Ok(None);
+	}
+	number
+		.as_i64()
+		.and_then(|count| i32::try_from(count).ok())
+		.filter(|count| *count >= 0)
+		.map(Some)
+		.ok_or_else(|| Error::UsageTokensOutOfRange {
+			model_iden: model_iden.clone(),
+			field,
+		})
+}
+
+/// Sums usage token counts, failing instead of overflowing `i32`.
+pub fn sum_usage_tokens(counts: &[i32], field: &'static str, model_iden: &ModelIden) -> Result<i32> {
+	counts
+		.iter()
+		.try_fold(0_i32, |sum, count| sum.checked_add(*count))
+		.ok_or_else(|| Error::UsageTokensOutOfRange {
+			model_iden: model_iden.clone(),
+			field,
+		})
+}
+
+// endregion: --- Usage Tokens
 
 // region:    --- StreamerChatOptions
 
