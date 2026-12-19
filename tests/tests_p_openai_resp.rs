@@ -13,10 +13,10 @@ const MODEL_NS: &str = "openai_resp::gpt-6-luna";
 
 // openai specific
 // NOTE: `minimal` has been deprecated, does not work with 5.6-... family
-#[tokio::test]
-async fn test_chat_reasoning_minimal_ok() -> TestResult<()> {
-	common_tests::common_test_chat_simple_ok("gpt-5-minimal", None).await
-}
+// #[tokio::test]
+// async fn test_chat_reasoning_minimal_ok() -> TestResult<()> {
+// 	common_tests::common_test_chat_simple_ok("gpt-5-minimal", None).await
+// }
 
 // NOTE: `none` is the new for the 5.6. (this is same as `-zero`)
 #[tokio::test]

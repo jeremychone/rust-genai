@@ -13,11 +13,11 @@ const MODEL_NS: &str = "openai::gpt-4.1-mini";
 
 // region:    --- Provider Specific
 
-// openai specific
-#[tokio::test]
-async fn test_chat_reasoning_minimal_ok() -> TestResult<()> {
-	common_tests::common_test_chat_simple_ok("gpt-5-mini-minimal", None).await
-}
+// openai specific (deprecated: gpt-5-mini)
+// #[tokio::test]
+// async fn test_chat_reasoning_minimal_ok() -> TestResult<()> {
+// 	common_tests::common_test_chat_simple_ok("gpt-5-mini-minimal", None).await
+// }
 
 // gpt-5-pro (different api than gpt-5)
 // expensive, so, will be commented most of the time.
