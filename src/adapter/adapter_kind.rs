@@ -206,6 +206,10 @@ pub enum AdapterKind {
 	/// Example: `hopscotch::z-ai/glm-5.3`. Website: <https://hopscotchlabs.ai>.
 	/// Uses `HOPSCOTCH_API_KEY`. Embeddings use an embedding model ID, e.g. `hopscotch::cohere/embed-english-v3.0`.
 	Hopscotch,
+	/// Scrokroad: OpenAI-compatible API for open-weight models, selected via the `scrokroad::` namespace.
+	/// Example: `scrokroad::deepseek-v4.1-flash`. Docs: <https://scrokroad.com/docs>.
+	/// Uses `SCROKROAD_API_KEY`. Embeddings are not supported.
+	Scrokroad,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -271,6 +275,7 @@ adapter_kind_str_maps! {
 	Infer              => "Infer",              "infer",               adapters::all_adapters::InferAdapter;
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
 	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
+	Scrokroad          => "Scrokroad",          "scrokroad",           adapters::all_adapters::ScrokroadAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
