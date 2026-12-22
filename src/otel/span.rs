@@ -101,7 +101,8 @@ fn record_chat_request_options(span: &Span, options: &ChatOptionsSet) {
 		span.record(c::REQUEST_TOP_P, top_p);
 	}
 	if let Some(seed) = options.seed() {
-		span.record(c::REQUEST_SEED, seed as i64);
+		// Record the u64 as is: `seed as i64` turned a seed above `i64::MAX` into a negative number.
+		span.record(c::REQUEST_SEED, seed);
 	}
 	let stop_sequences = options.stop_sequences();
 	if !stop_sequences.is_empty()
