@@ -48,7 +48,11 @@ pub fn server_address_and_port(base_url: &str) -> (Option<String>, Option<u16>) 
 	};
 
 	// -- Authority is everything up to the first '/', '?' or '#'.
-	let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest).trim_end_matches('.');
+	let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+	// Drop any `user:password@` userinfo: it is not part of the host, and it must
+	// never be copied into a span attribute.
+	let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+	let authority = authority.trim_end_matches('.');
 
 	if authority.is_empty() {
 		return (None, None);
@@ -229,6 +233,22 @@ mod tests {
 			(Some("::1".to_string()), Some(8443))
 		);
 		assert_eq!(server_address_and_port(""), (None, None));
+	}
+
+	#[test]
+	fn test_otel_server_address_and_port_strips_userinfo() {
+		assert_eq!(
+			server_address_and_port("https://user:secret@proxy.example.com:8443/v1/"),
+			(Some("proxy.example.com".to_string()), Some(8443))
+		);
+		assert_eq!(
+			server_address_and_port("http://token@localhost/v1/"),
+			(Some("localhost".to_string()), Some(80))
+		);
+		assert_eq!(
+			server_address_and_port("https://user:secret@[::1]/v1"),
+			(Some("::1".to_string()), Some(443))
+		);
 	}
 
 	#[test]
