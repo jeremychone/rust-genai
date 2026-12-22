@@ -12,6 +12,114 @@ use genai::chat::{ChatOptions, ChatRequest, ChatStreamEvent};
 use genai::resolver::{AuthData, Endpoint};
 use genai::{Client, ModelIden, ServiceTarget};
 
+const CREATED: &str = r#"{"type":"response.created","response":{"id":"resp1","status":"in_progress"}}"#;
+const TEXT_DELTA: &str = r#"{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"Hel"}"#;
+const TOOL_CALL_ADDED: &str = r#"{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"think","arguments":""}}"#;
+const TOOL_CALL_DELTA: &str =
+	r#"{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"a\":1}"}"#;
+const COMPLETED: &str = r#"{"type":"response.completed","response":{"id":"resp1","status":"completed","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#;
+
+#[tokio::test]
+async fn test_terminal_event_completed_ends_normally() {
+	let outcome = run(&[CREATED, TEXT_DELTA, COMPLETED]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+}
+
+#[tokio::test]
+async fn test_terminal_event_stream_cut_before_terminal_event_is_an_error() {
+	let outcome = run(&[CREATED, TEXT_DELTA]).await;
+
+	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
+	assert!(
+		outcome.errors.first().is_some_and(|error| error.contains("terminal event")),
+		"unexpected error: {:?}",
+		outcome.errors
+	);
+	assert!(!outcome.saw_end, "a cut stream must not end as a finished reply");
+}
+
+#[tokio::test]
+async fn test_terminal_event_done_marker_ends_normally() {
+	let outcome = run(&[CREATED, TEXT_DELTA, "[DONE]"]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+}
+
+#[tokio::test]
+async fn test_terminal_event_done_marker_after_completed_ends_normally() {
+	let outcome = run(&[CREATED, TEXT_DELTA, COMPLETED, "[DONE]"]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+}
+
+#[tokio::test]
+async fn test_terminal_event_unreadable_failed_frame_is_an_error() {
+	// `response.failed` without its `response` object.
+	let outcome = run(&[CREATED, TEXT_DELTA, r#"{"type":"response.failed"}"#]).await;
+
+	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
+	assert!(
+		outcome.errors.first().is_some_and(|error| error.contains("missing field")),
+		"unexpected error: {:?}",
+		outcome.errors
+	);
+	assert!(!outcome.saw_end);
+}
+
+#[tokio::test]
+async fn test_terminal_event_unreadable_completed_frame_keeps_the_answer() {
+	// `response.completed` without its `response` object: some compatible backends omit required fields.
+	let outcome = run(&[CREATED, TEXT_DELTA, r#"{"type":"response.completed"}"#]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+	assert_eq!(outcome.text.as_deref(), Some("Hel"));
+}
+
+#[tokio::test]
+async fn test_terminal_event_unreadable_completed_frame_keeps_streamed_tool_calls() {
+	let outcome = run(&[CREATED, TOOL_CALL_ADDED, TOOL_CALL_DELTA, r#"{"type":"response.completed"}"#]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+	assert_eq!(outcome.tool_calls, 1);
+}
+
+#[tokio::test]
+async fn test_terminal_event_done_marker_keeps_streamed_tool_calls() {
+	let outcome = run(&[CREATED, TOOL_CALL_ADDED, TOOL_CALL_DELTA, "[DONE]"]).await;
+
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+	assert_eq!(outcome.tool_calls, 1);
+}
+
+#[tokio::test]
+async fn test_terminal_event_connection_cut_mid_answer_is_reported_once() {
+	// The server announces more bytes than it sends, then closes the connection.
+	let body = sse(&[CREATED, TEXT_DELTA]);
+	let port = serve_with_length("200 OK", body.len() + 500, body);
+	let outcome = run_on_port(port).await;
+
+	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
+	assert!(!outcome.saw_end, "a cut connection must not end as a finished reply");
+}
+
+#[tokio::test]
+async fn test_terminal_event_http_error_is_reported_once() {
+	let body = r#"{"error":{"message":"rate limited"}}"#.to_string();
+	let outcome = run_with_status("429 Too Many Requests", body).await;
+
+	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
+	assert!(!outcome.saw_end);
+}
+
+// region:    --- Support
+
 fn serve(status: &str, body: String) -> u16 {
 	serve_with_length(status, body.len(), body)
 }
@@ -38,13 +146,6 @@ fn serve_with_length(status: &str, content_length: usize, body: String) -> u16 {
 fn sse(frames: &[&str]) -> String {
 	frames.iter().map(|frame| format!("data: {frame}\n\n")).collect()
 }
-
-const CREATED: &str = r#"{"type":"response.created","response":{"id":"resp1","status":"in_progress"}}"#;
-const TEXT_DELTA: &str = r#"{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"Hel"}"#;
-const TOOL_CALL_ADDED: &str = r#"{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"think","arguments":""}}"#;
-const TOOL_CALL_DELTA: &str =
-	r#"{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"a\":1}"}"#;
-const COMPLETED: &str = r#"{"type":"response.completed","response":{"id":"resp1","status":"completed","model":"gpt-5","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}"#;
 
 /// What the caller sees: whether the stream ended with an `End` event, and every error it returned.
 struct Outcome {
@@ -104,101 +205,4 @@ async fn run_on_port(port: u16) -> Outcome {
 	outcome
 }
 
-#[tokio::test]
-async fn test_terminal_event_completed_ends_normally() {
-	let outcome = run(&[CREATED, TEXT_DELTA, COMPLETED]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-}
-
-#[tokio::test]
-async fn test_terminal_event_stream_cut_before_terminal_event_is_an_error() {
-	let outcome = run(&[CREATED, TEXT_DELTA]).await;
-
-	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
-	assert!(
-		outcome.errors[0].contains("terminal event"),
-		"unexpected error: {:?}",
-		outcome.errors
-	);
-	assert!(!outcome.saw_end, "a cut stream must not end as a finished reply");
-}
-
-#[tokio::test]
-async fn test_terminal_event_done_marker_ends_normally() {
-	let outcome = run(&[CREATED, TEXT_DELTA, "[DONE]"]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-}
-
-#[tokio::test]
-async fn test_terminal_event_done_marker_after_completed_ends_normally() {
-	let outcome = run(&[CREATED, TEXT_DELTA, COMPLETED, "[DONE]"]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-}
-
-#[tokio::test]
-async fn test_terminal_event_unreadable_failed_frame_is_an_error() {
-	// `response.failed` without its `response` object.
-	let outcome = run(&[CREATED, TEXT_DELTA, r#"{"type":"response.failed"}"#]).await;
-
-	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
-	assert!(
-		outcome.errors[0].contains("missing field"),
-		"unexpected error: {:?}",
-		outcome.errors
-	);
-	assert!(!outcome.saw_end);
-}
-
-#[tokio::test]
-async fn test_terminal_event_unreadable_completed_frame_keeps_the_answer() {
-	// `response.completed` without its `response` object: some compatible backends omit required fields.
-	let outcome = run(&[CREATED, TEXT_DELTA, r#"{"type":"response.completed"}"#]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-	assert_eq!(outcome.text.as_deref(), Some("Hel"));
-}
-
-#[tokio::test]
-async fn test_terminal_event_unreadable_completed_frame_keeps_streamed_tool_calls() {
-	let outcome = run(&[CREATED, TOOL_CALL_ADDED, TOOL_CALL_DELTA, r#"{"type":"response.completed"}"#]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-	assert_eq!(outcome.tool_calls, 1);
-}
-
-#[tokio::test]
-async fn test_terminal_event_done_marker_keeps_streamed_tool_calls() {
-	let outcome = run(&[CREATED, TOOL_CALL_ADDED, TOOL_CALL_DELTA, "[DONE]"]).await;
-
-	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
-	assert!(outcome.saw_end);
-	assert_eq!(outcome.tool_calls, 1);
-}
-
-#[tokio::test]
-async fn test_terminal_event_connection_cut_mid_answer_is_reported_once() {
-	// The server announces more bytes than it sends, then closes the connection.
-	let body = sse(&[CREATED, TEXT_DELTA]);
-	let port = serve_with_length("200 OK", body.len() + 500, body);
-	let outcome = run_on_port(port).await;
-
-	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
-	assert!(!outcome.saw_end, "a cut connection must not end as a finished reply");
-}
-
-#[tokio::test]
-async fn test_terminal_event_http_error_is_reported_once() {
-	let body = r#"{"error":{"message":"rate limited"}}"#.to_string();
-	let outcome = run_with_status("429 Too Many Requests", body).await;
-
-	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
-	assert!(!outcome.saw_end);
-}
+// endregion: --- Support

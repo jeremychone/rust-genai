@@ -236,6 +236,19 @@ impl OpenAIRespStreamer {
 			}
 		}
 	}
+
+	fn take_end(&mut self, response_id: Option<String>) -> InterStreamEnd {
+		InterStreamEnd {
+			captured_usage: self.captured_data.usage.take(),
+			captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
+			captured_text_content: self.captured_data.content.take(),
+			captured_reasoning_content: self.captured_data.reasoning_content.take(),
+			captured_tool_calls: self.captured_data.tool_calls.take(),
+			captured_thought_signatures: self.captured_data.thought_signatures.take(),
+			captured_thought_blocks: None,
+			captured_response_id: response_id,
+		}
+	}
 }
 
 impl futures::Stream for OpenAIRespStreamer {
@@ -257,9 +270,9 @@ impl futures::Stream for OpenAIRespStreamer {
 								self.saw_end_marker = true;
 								continue;
 							}
-							match terminal_frame_type(&message.data).as_deref() {
+							match terminal_frame_type(&message.data) {
 								// An unreadable failure must not pass as a clean finish.
-								Some("response.failed") => {
+								Some(TerminalFrame::Failed) => {
 									self.done = true;
 									return Poll::Ready(Some(Err(Error::StreamParse {
 										model_iden: self.options.model_iden.clone(),
@@ -268,8 +281,10 @@ impl futures::Stream for OpenAIRespStreamer {
 								}
 								// The frame says the answer ended, so the text and tool calls gathered are kept (some compatible
 								// backends leave required fields out of it).
-								Some("response.completed" | "response.incomplete") => self.saw_end_marker = true,
-								_ => {}
+								Some(TerminalFrame::Completed | TerminalFrame::Incomplete) => {
+									self.saw_end_marker = true;
+								}
+								None => {}
 							}
 							// If we are in debug, we might want to know about this
 							tracing::warn!(
@@ -424,16 +439,7 @@ impl futures::Stream for OpenAIRespStreamer {
 							self.capture_tool_calls(&response.output);
 							self.capture_reasoning_output(&response.output);
 
-							let inter_stream_end = InterStreamEnd {
-								captured_usage: self.captured_data.usage.take(),
-								captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
-								captured_text_content: self.captured_data.content.take(),
-								captured_reasoning_content: self.captured_data.reasoning_content.take(),
-								captured_tool_calls: self.captured_data.tool_calls.take(),
-								captured_thought_signatures: self.captured_data.thought_signatures.take(),
-								captured_thought_blocks: None,
-								captured_response_id: Some(response.id),
-							};
+							let inter_stream_end = self.take_end(Some(response.id));
 
 							return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
 						}
@@ -460,17 +466,8 @@ impl futures::Stream for OpenAIRespStreamer {
 							// they got (left as a string when they do not parse).
 							self.capture_tool_calls(&response.output);
 							self.capture_reasoning_output(&response.output);
-							let resp_id = response.id.clone();
-							let inter_stream_end = InterStreamEnd {
-								captured_usage: response.usage.map(Into::into),
-								captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
-								captured_text_content: self.captured_data.content.take(),
-								captured_reasoning_content: self.captured_data.reasoning_content.take(),
-								captured_tool_calls: self.captured_data.tool_calls.take(),
-								captured_thought_signatures: self.captured_data.thought_signatures.take(),
-								captured_thought_blocks: None,
-								captured_response_id: Some(resp_id),
-							};
+							self.captured_data.usage = response.usage.map(Into::into);
+							let inter_stream_end = self.take_end(Some(response.id));
 
 							return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
 						}
@@ -518,16 +515,7 @@ impl futures::Stream for OpenAIRespStreamer {
 						}
 						// No terminal frame to read the output from, so keep the tool calls that streamed.
 						self.capture_tool_calls(&[]);
-						let inter_stream_end = InterStreamEnd {
-							captured_usage: self.captured_data.usage.take(),
-							captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
-							captured_text_content: self.captured_data.content.take(),
-							captured_reasoning_content: self.captured_data.reasoning_content.take(),
-							captured_tool_calls: self.captured_data.tool_calls.take(),
-							captured_thought_signatures: self.captured_data.thought_signatures.take(),
-							captured_thought_blocks: None,
-							captured_response_id: None,
-						};
+						let inter_stream_end = self.take_end(None);
 						return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
 					}
 					return Poll::Ready(None);
@@ -541,11 +529,21 @@ impl futures::Stream for OpenAIRespStreamer {
 
 // region:    --- Support
 
+enum TerminalFrame {
+	Completed,
+	Failed,
+	Incomplete,
+}
+
 /// The `type` of a raw frame, when it is one of the events that end a Responses stream.
-fn terminal_frame_type(data: &str) -> Option<String> {
+fn terminal_frame_type(data: &str) -> Option<TerminalFrame> {
 	let value: Value = serde_json::from_str(data).ok()?;
-	let typ = value.get("type").and_then(Value::as_str)?;
-	matches!(typ, "response.completed" | "response.failed" | "response.incomplete").then(|| typ.to_string())
+	match value.get("type")?.as_str()? {
+		"response.completed" => Some(TerminalFrame::Completed),
+		"response.failed" => Some(TerminalFrame::Failed),
+		"response.incomplete" => Some(TerminalFrame::Incomplete),
+		_ => None,
+	}
 }
 
 fn tool_call_from_item(item: &Value, arguments: String) -> ToolCall {
