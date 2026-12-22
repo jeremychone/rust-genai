@@ -81,6 +81,25 @@ fn test_gemini_tool_use_tokens_alone_become_the_prompt_count() {
 	assert_eq!(usage.prompt_tokens, Some(500));
 }
 
+/// A turn that hits `MAX_TOKENS` while still thinking has no `candidatesTokenCount`
+/// (Gemini omits zero-valued counters). The thought tokens are then the whole completion,
+/// as `gemini_ix` already reports for the same case.
+#[test]
+fn test_gemini_thought_only_output_counts_thoughts_as_completion_tokens() {
+	let usage = GeminiAdapter::into_usage(json!({
+		"promptTokenCount": 12,
+		"thoughtsTokenCount": 64,
+		"totalTokenCount": 76
+	}));
+
+	assert_eq!(usage.completion_tokens, Some(64));
+	assert_eq!(
+		usage.completion_tokens_details.and_then(|d| d.reasoning_tokens),
+		Some(64)
+	);
+	assert_eq!(usage.prompt_tokens.unwrap() + usage.completion_tokens.unwrap(), 76);
+}
+
 // endregion: --- usageMetadata normalization
 
 #[test]

@@ -594,17 +594,17 @@ impl GeminiAdapter {
 					audio_tokens: None,
 				}),
 			),
-			(None, Some(t_tokens)) => {
-				(
-					None,
-					Some(CompletionTokensDetails {
-						accepted_prediction_tokens: None,
-						rejected_prediction_tokens: None,
-						reasoning_tokens: Some(t_tokens), // should be safe enough
-						audio_tokens: None,
-					}),
-				)
-			}
+			// Gemini omits `candidatesTokenCount` when it is 0 (a turn that stopped while still
+			// thinking), so the thought tokens are the whole completion.
+			(None, Some(t_tokens)) => (
+				Some(t_tokens),
+				Some(CompletionTokensDetails {
+					accepted_prediction_tokens: None,
+					rejected_prediction_tokens: None,
+					reasoning_tokens: Some(t_tokens),
+					audio_tokens: None,
+				}),
+			),
 			(c_tokens, None) => (c_tokens, None),
 		};
 
