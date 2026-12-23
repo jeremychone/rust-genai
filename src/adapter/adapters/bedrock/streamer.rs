@@ -316,25 +316,7 @@ impl BedrockStreamer {
 			}
 			"contentBlockStop" => {
 				self.flush_reasoning();
-				if let Some(acc) = self.in_progress_tool.take()
-					&& self.options.capture_tool_calls
-				{
-					let fn_arguments = if acc.input.is_empty() {
-						Value::Object(Map::new())
-					} else {
-						serde_json::from_str(&acc.input).unwrap_or(Value::Object(Map::new()))
-					};
-					let tc = ToolCall {
-						call_id: acc.call_id,
-						fn_name: acc.fn_name,
-						fn_arguments,
-						thought_signatures: None,
-					};
-					match self.captured_data.tool_calls {
-						Some(ref mut t) => t.push(tc),
-						None => self.captured_data.tool_calls = Some(vec![tc]),
-					}
-				}
+				self.flush_tool_call(false);
 			}
 			"messageStop" => {
 				if let Ok(reason) = payload.x_take::<String>("stopReason") {
@@ -366,8 +348,37 @@ impl BedrockStreamer {
 		}
 	}
 
+	/// Moves the in-progress `toolUse` block's call into `captured_data` (when capturing tool
+	/// calls). Input that is not JSON (e.g., cut short by `max_tokens`) is kept as the string that
+	/// streamed, as is an empty one when the block was `cut_off` before its `contentBlockStop`.
+	fn flush_tool_call(&mut self, cut_off: bool) {
+		let Some(acc) = self.in_progress_tool.take() else {
+			return;
+		};
+		if !self.options.capture_tool_calls {
+			return;
+		}
+
+		let fn_arguments = if acc.input.is_empty() && !cut_off {
+			Value::Object(Map::new())
+		} else {
+			serde_json::from_str(&acc.input).unwrap_or(Value::String(acc.input))
+		};
+		let tc = ToolCall {
+			call_id: acc.call_id,
+			fn_name: acc.fn_name,
+			fn_arguments,
+			thought_signatures: None,
+		};
+		match self.captured_data.tool_calls {
+			Some(ref mut t) => t.push(tc),
+			None => self.captured_data.tool_calls = Some(vec![tc]),
+		}
+	}
+
 	fn finalize_end(&mut self) -> InterStreamEvent {
 		self.flush_reasoning();
+		self.flush_tool_call(true);
 		let captured_usage = if self.options.capture_usage {
 			self.captured_data.usage.take()
 		} else {
@@ -762,6 +773,95 @@ mod tests {
 			events.last(),
 			Some(Ok(InterStreamEvent::End(end))) if end.captured_stop_reason == Some(StopReason::from("end_turn".to_string()))
 		));
+		Ok(())
+	}
+
+	/// The tool calls and stop reason captured at the end of a stream made of `frames`.
+	async fn captured_end(frames: &[(&str, &str)]) -> Result<(Vec<(String, Value)>, Option<StopReason>)> {
+		let bytes: Vec<u8> = frames
+			.iter()
+			.flat_map(|(event_type, payload)| build_frame(event_type, payload.as_bytes()))
+			.collect();
+		let inner: Pin<Box<dyn Stream<Item = _> + Send>> =
+			Box::pin(futures::stream::iter(vec![Ok(bytes::Bytes::from(bytes))]));
+		let options = crate::chat::ChatOptions::default().with_stream_accumulation(true);
+		let options_set = ChatOptionsSet::default().with_chat_options(Some(&options));
+
+		let mut events = BedrockStreamer::new(inner, test_model_iden(), options_set)
+			.collect::<Vec<_>>()
+			.await;
+
+		let Some(Ok(InterStreamEvent::End(end))) = events.pop() else {
+			return Err("Should end with End".into());
+		};
+		let calls = end
+			.captured_tool_calls
+			.unwrap_or_default()
+			.into_iter()
+			.map(|call| (call.call_id, call.fn_arguments))
+			.collect();
+		Ok((calls, end.captured_stop_reason))
+	}
+
+	const TOOL_START_1: (&str, &str) = (
+		"contentBlockStart",
+		r#"{"start":{"toolUse":{"toolUseId":"call_1","name":"now"}},"contentBlockIndex":0}"#,
+	);
+	const TOOL_STOP_1: (&str, &str) = ("contentBlockStop", r#"{"contentBlockIndex":0}"#);
+	const TOOL_START_2: (&str, &str) = (
+		"contentBlockStart",
+		r#"{"start":{"toolUse":{"toolUseId":"call_2","name":"delete_files"}},"contentBlockIndex":1}"#,
+	);
+	const TOOL_DELTA_2: (&str, &str) = (
+		"contentBlockDelta",
+		r#"{"delta":{"toolUse":{"input":"{\"older_than\": \"30"}},"contentBlockIndex":1}"#,
+	);
+	const TOOL_STOP_2: (&str, &str) = ("contentBlockStop", r#"{"contentBlockIndex":1}"#);
+	const MAX_TOKENS: (&str, &str) = ("messageStop", r#"{"stopReason":"max_tokens"}"#);
+	const METADATA: (&str, &str) = (
+		"metadata",
+		r#"{"usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}"#,
+	);
+
+	#[tokio::test]
+	async fn cut_off_tool_call_keeps_its_partial_input() -> Result<()> {
+		// -- Exec
+		// The first call takes no input, the second is cut by the token cap inside its input.
+		let (calls, stop_reason) = captured_end(&[
+			TOOL_START_1,
+			TOOL_STOP_1,
+			TOOL_START_2,
+			TOOL_DELTA_2,
+			TOOL_STOP_2,
+			MAX_TOKENS,
+			METADATA,
+		])
+		.await?;
+
+		// -- Check
+		assert_eq!(
+			calls,
+			[
+				("call_1".to_string(), serde_json::json!({})),
+				("call_2".to_string(), serde_json::json!(r#"{"older_than": "30"#)),
+			]
+		);
+		assert!(matches!(stop_reason, Some(StopReason::MaxTokens(_))));
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn tool_call_without_content_block_stop_is_captured() -> Result<()> {
+		// -- Exec
+		let (partial, _) = captured_end(&[TOOL_START_2, TOOL_DELTA_2, MAX_TOKENS, METADATA]).await?;
+		let (no_input, _) = captured_end(&[TOOL_START_2, MAX_TOKENS, METADATA]).await?;
+
+		// -- Check
+		assert_eq!(
+			partial,
+			[("call_2".to_string(), serde_json::json!(r#"{"older_than": "30"#))]
+		);
+		assert_eq!(no_input, [("call_2".to_string(), serde_json::json!(""))]);
 		Ok(())
 	}
 
