@@ -41,6 +41,8 @@ pub(super) struct BedrockStreamer {
 	pending_events: VecDeque<InterStreamEvent>,
 	done: bool,
 	emitted_start: bool,
+	/// Set by `messageStop`. A stream that closes without it was cut.
+	saw_message_stop: bool,
 	in_progress_tool: Option<ToolCallAccumulator>,
 	in_progress_reasoning: Option<ReasoningAccumulator>,
 	captured_thought_blocks: Vec<InterStreamThoughtBlock>,
@@ -101,6 +103,7 @@ impl BedrockStreamer {
 			pending_events: VecDeque::new(),
 			done: false,
 			emitted_start: false,
+			saw_message_stop: false,
 			in_progress_tool: None,
 			in_progress_reasoning: None,
 			captured_thought_blocks: Vec::new(),
@@ -337,6 +340,7 @@ impl BedrockStreamer {
 				}
 			}
 			"messageStop" => {
+				self.saw_message_stop = true;
 				if let Ok(reason) = payload.x_take::<String>("stopReason") {
 					self.captured_data.stop_reason = Some(reason);
 				}
@@ -408,8 +412,13 @@ impl Stream for BedrockStreamer {
 					// sends `messageStop` (stop reason) and then `metadata` (usage), so End waits for
 					// `metadata`; a stream that closes without it is finalized at EOF below.
 					let is_metadata = frame.headers.get(":event-type").map(|s| s.as_str()) == Some("metadata");
-					let events = self.handle_frame(frame)?;
-					self.pending_events.extend(events);
+					match self.handle_frame(frame) {
+						Ok(events) => self.pending_events.extend(events),
+						Err(err) => {
+							self.done = true;
+							return Poll::Ready(Some(Err(err)));
+						}
+					}
 					if is_metadata {
 						self.done = true;
 						let end = self.finalize_end();
@@ -424,7 +433,10 @@ impl Stream for BedrockStreamer {
 				Ok(None) => {
 					// Need more bytes.
 				}
-				Err(err) => return Poll::Ready(Some(Err(err))),
+				Err(err) => {
+					self.done = true;
+					return Poll::Ready(Some(Err(err)));
+				}
 			}
 
 			// Pull more bytes.
@@ -434,6 +446,7 @@ impl Stream for BedrockStreamer {
 					continue;
 				}
 				Poll::Ready(Some(Err(err))) => {
+					self.done = true;
 					return Poll::Ready(Some(Err(Error::WebStream {
 						model_iden: self.options.model_iden.clone(),
 						cause: err.to_string(),
@@ -442,10 +455,14 @@ impl Stream for BedrockStreamer {
 				}
 				Poll::Ready(None) => {
 					self.done = true;
-					if self.emitted_start {
-						return Poll::Ready(Some(Ok(self.finalize_end())));
+					if !self.saw_message_stop {
+						// The stream closed with no `messageStop`, so the answer may be cut.
+						return Poll::Ready(Some(Err(Error::StreamParse {
+							model_iden: self.options.model_iden.clone(),
+							serde_error: serde::de::Error::custom("stream ended before a messageStop event"),
+						})));
 					}
-					return Poll::Ready(None);
+					return Poll::Ready(Some(Ok(self.finalize_end())));
 				}
 				Poll::Pending => return Poll::Pending,
 			}
@@ -645,10 +662,11 @@ mod tests {
 	#[tokio::test]
 	async fn emits_text_delta_after_start_from_same_frame() -> Result<()> {
 		// -- Setup & Fixtures
-		let frame = build_frame(
+		let mut frame = build_frame(
 			"contentBlockDelta",
 			br#"{"delta":{"text":"hello"},"contentBlockIndex":0}"#,
 		);
+		frame.extend(build_frame("messageStop", br#"{"stopReason":"end_turn"}"#));
 		let inner: Pin<Box<dyn Stream<Item = _> + Send>> =
 			Box::pin(futures::stream::iter(vec![Ok(bytes::Bytes::from(frame))]));
 
@@ -668,10 +686,11 @@ mod tests {
 	#[tokio::test]
 	async fn emits_tool_call_after_start_from_same_frame() -> Result<()> {
 		// -- Setup & Fixtures
-		let frame = build_frame(
+		let mut frame = build_frame(
 			"contentBlockStart",
 			br#"{"start":{"toolUse":{"toolUseId":"call_1","name":"weather"}},"contentBlockIndex":0}"#,
 		);
+		frame.extend(build_frame("messageStop", br#"{"stopReason":"tool_use"}"#));
 		let inner: Pin<Box<dyn Stream<Item = _> + Send>> =
 			Box::pin(futures::stream::iter(vec![Ok(bytes::Bytes::from(frame))]));
 
@@ -826,5 +845,72 @@ mod tests {
 			.collect();
 		assert_eq!(blocks, [(Some("thinking"), "sig-1"), (None, "blob")]);
 		Ok(())
+	}
+
+	/// Compact form of the events of a stream made of `items`, at most 6 of them.
+	async fn event_labels(items: Vec<std::result::Result<Vec<u8>, crate::error::BoxError>>) -> Vec<String> {
+		let items: Vec<_> = items.into_iter().map(|item| item.map(bytes::Bytes::from)).collect();
+		let inner: Pin<Box<dyn Stream<Item = _> + Send>> = Box::pin(futures::stream::iter(items));
+		BedrockStreamer::new(inner, test_model_iden(), Default::default())
+			.take(6)
+			.map(|event| match event {
+				Ok(InterStreamEvent::Start) => "start".to_string(),
+				Ok(InterStreamEvent::Chunk(text)) => format!("chunk:{text}"),
+				Ok(InterStreamEvent::End(_)) => "end".to_string(),
+				Ok(other) => format!("{other:?}"),
+				Err(Error::StreamParse { .. }) => "error:stream_parse".to_string(),
+				Err(Error::WebStream { .. }) => "error:web_stream".to_string(),
+				Err(Error::ChatResponse { .. }) => "error:chat_response".to_string(),
+				Err(other) => format!("error:{other:?}"),
+			})
+			.collect()
+			.await
+	}
+
+	fn hello_frame() -> Vec<u8> {
+		build_frame(
+			"contentBlockDelta",
+			br#"{"delta":{"text":"hello"},"contentBlockIndex":0}"#,
+		)
+	}
+
+	#[tokio::test]
+	async fn stream_closed_before_message_stop_is_an_error() {
+		// -- Setup & Fixtures
+		let mut cut_in_a_frame = hello_frame();
+		cut_in_a_frame.extend(hello_frame().get(..20).unwrap_or_default());
+
+		// -- Exec & Check
+		for bytes in [hello_frame(), cut_in_a_frame] {
+			assert_eq!(
+				event_labels(vec![Ok(bytes)]).await,
+				["start", "chunk:hello", "error:stream_parse"]
+			);
+		}
+		assert_eq!(event_labels(vec![]).await, ["error:stream_parse"]);
+	}
+
+	#[tokio::test]
+	async fn no_event_follows_a_stream_error() {
+		// -- Setup & Fixtures
+		let mut corrupt = hello_frame();
+		if let Some(byte) = corrupt.last_mut() {
+			*byte ^= 0xFF;
+		}
+		let not_json = build_frame("contentBlockDelta", b"{");
+
+		// -- Exec & Check
+		assert_eq!(
+			event_labels(vec![Ok(hello_frame()), Err("connection reset".into())]).await,
+			["start", "chunk:hello", "error:web_stream"]
+		);
+		assert_eq!(
+			event_labels(vec![Ok(hello_frame()), Ok(corrupt)]).await,
+			["start", "chunk:hello", "error:chat_response"]
+		);
+		assert_eq!(
+			event_labels(vec![Ok(hello_frame()), Ok(not_json), Ok(hello_frame())]).await,
+			["start", "chunk:hello", "error:stream_parse"]
+		);
 	}
 }
