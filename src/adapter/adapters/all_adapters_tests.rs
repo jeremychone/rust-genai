@@ -657,6 +657,53 @@ fn test_hopscotch_dispatch_preserves_model_and_uses_hopscotch_endpoint() -> Resu
 	Ok(())
 }
 
+#[test]
+fn test_gmi_dispatch_preserves_model_and_uses_gmi_endpoint() -> Result<()> {
+	// GMI Cloud model IDs are case-sensitive `org/model` IDs; a trailing `-Max` is part of the ID, not a reasoning effort.
+	for model_name in ["deepseek-ai/DeepSeek-V4-Flash", "Qwen/Qwen3.8-Max", "zai-org/GLM-5.2-FP8"] {
+		let namespaced = format!("gmi::{model_name}");
+		let kind = AdapterKind::from_model(&namespaced)?;
+		assert_eq!(kind, AdapterKind::Gmi);
+		assert_eq!(kind.default_key_env_name(), Some("GMI_API_KEY"));
+		let target = ServiceTarget {
+			model: ModelIden::new(kind, namespaced),
+			auth: AuthData::from_single("test-key"),
+			endpoint: AdapterDispatcher::default_endpoint(kind),
+		};
+		for service in [ServiceType::Chat, ServiceType::ChatStream] {
+			let request = AdapterDispatcher::to_web_request_data(
+				target.clone(),
+				service,
+				ChatRequest::from_user("hello"),
+				ChatOptionsSet::default(),
+			)?;
+			assert_eq!(request.url, "https://api.gmi-serving.com/v1/chat/completions");
+			assert_eq!(request.payload["model"], model_name);
+			assert_eq!(
+				request.payload.get("stream").and_then(Value::as_bool),
+				Some(matches!(service, ServiceType::ChatStream))
+			);
+			assert!(request.payload.get("reasoning_effort").is_none());
+			let has_bearer = request
+				.headers
+				.iter()
+				.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+			assert!(has_bearer);
+		}
+		// GMI Cloud does not document an embeddings endpoint.
+		let embed_res =
+			AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+		assert!(matches!(
+			embed_res,
+			Err(crate::Error::AdapterNotSupported {
+				adapter_kind: AdapterKind::Gmi,
+				..
+			})
+		));
+	}
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]
