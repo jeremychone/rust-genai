@@ -1251,3 +1251,90 @@ fn test_adaptive_thinking_display_summarized_requires_include_reasoning() {
 		json!({"type": "adaptive", "display": "summarized"})
 	);
 }
+
+// region:    --- Usage Range
+
+fn usage_response(usage: Value) -> crate::Result<ChatResponse> {
+	AnthropicAdapter::build_chat_response(
+		ModelIden::new(AdapterKind::Anthropic, "fixture-model"),
+		WebResponse {
+			status: StatusCode::OK,
+			body: json!({
+				"model": "fixture-model",
+				"content": [{"type": "text", "text": "ok"}],
+				"stop_reason": "end_turn",
+				"usage": usage
+			}),
+		},
+	)
+}
+
+#[test]
+fn test_non_stream_usage_totals_at_i32_max_are_exact() -> Result<()> {
+	let usage = usage_response(json!({
+		"input_tokens": i32::MAX - 10,
+		"cache_creation_input_tokens": 3,
+		"cache_read_input_tokens": 4,
+		"output_tokens": 3
+	}))?
+	.usage;
+
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX - 3));
+	assert_eq!(usage.completion_tokens, Some(3));
+	assert_eq!(usage.total_tokens, Some(i32::MAX));
+	let details = usage.prompt_tokens_details.ok_or("cache details expected")?;
+	assert_eq!(details.cache_creation_tokens, Some(3));
+	assert_eq!(details.cached_tokens, Some(4));
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_out_of_range_clamps_to_i32_max() -> Result<()> {
+	let too_big = i64::from(i32::MAX) + 1;
+
+	// -- A single count above i32::MAX clamps instead of vanishing or truncating.
+	let usage = usage_response(json!({"input_tokens": too_big, "output_tokens": 1}))?.usage;
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+	assert_eq!(usage.completion_tokens, Some(1));
+	assert_eq!(usage.total_tokens, Some(i32::MAX));
+
+	// -- A prompt sum above i32::MAX clamps instead of overflowing.
+	let usage = usage_response(json!({
+		"input_tokens": i32::MAX - 2,
+		"cache_creation_input_tokens": 1,
+		"cache_read_input_tokens": 2
+	}))?
+	.usage;
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+
+	// -- The thinking share above i32::MAX clamps too.
+	let usage = usage_response(json!({
+		"input_tokens": 1,
+		"output_tokens": 2,
+		"output_tokens_details": {"thinking_tokens": too_big}
+	}))?
+	.usage;
+	assert_eq!(
+		usage.completion_tokens_details.and_then(|details| details.reasoning_tokens),
+		Some(i32::MAX)
+	);
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_non_integer_counts_read_as_absent() -> Result<()> {
+	let usage = usage_response(json!({
+		"input_tokens": "10",
+		"cache_read_input_tokens": null,
+		"output_tokens": 2.5
+	}))?
+	.usage;
+
+	assert_eq!(usage.prompt_tokens, Some(0));
+	assert_eq!(usage.completion_tokens, Some(0));
+	assert_eq!(usage.total_tokens, Some(0));
+	assert!(usage.prompt_tokens_details.is_none());
+	Ok(())
+}
+
+// endregion: --- Usage Range

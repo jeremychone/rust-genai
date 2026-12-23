@@ -632,7 +632,7 @@ fn test_hopscotch_dispatch_preserves_model_and_uses_hopscotch_endpoint() -> Resu
 		endpoint: AdapterDispatcher::default_endpoint(kind),
 	};
 	let request = AdapterDispatcher::to_web_request_data(
-		target.clone(),
+		target,
 		ServiceType::Chat,
 		ChatRequest::from_user("hello"),
 		ChatOptionsSet::default(),
@@ -644,16 +644,23 @@ fn test_hopscotch_dispatch_preserves_model_and_uses_hopscotch_endpoint() -> Resu
 		.iter()
 		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
 	assert!(has_bearer);
-	// Hopscotch does not expose an embeddings endpoint.
-	let embed_res =
-		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
-	assert!(matches!(
-		embed_res,
-		Err(crate::Error::AdapterNotSupported {
-			adapter_kind: AdapterKind::Hopscotch,
-			..
-		})
-	));
+	Ok(())
+}
+
+#[test]
+fn test_hopscotch_dispatch_embeddings() -> Result<()> {
+	let model = "hopscotch::cohere/embed-english-v3.0";
+	let kind = AdapterKind::from_model(model)?;
+	assert_eq!(kind, AdapterKind::Hopscotch);
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, model),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+	let embed =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default())?;
+	assert_eq!(embed.url, "https://api.hopscotchlabs.ai/v1/embeddings");
+	assert_eq!(embed.payload["model"], "cohere/embed-english-v3.0");
 	Ok(())
 }
 

@@ -370,7 +370,6 @@ impl_pass_through_adapter!(
 	key_env: Some("HOPSCOTCH_API_KEY"),
 	endpoint: "https://api.hopscotchlabs.ai/v1/",
 	delegate: OpenAIAdapter,
-	unsupported: [embeddings],
 );
 
 // -- GMI Cloud

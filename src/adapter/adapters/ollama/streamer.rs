@@ -1,4 +1,6 @@
-use crate::adapter::adapters::support::{StreamerCapturedData, StreamerOptions, new_frame_tap};
+use crate::adapter::adapters::support::{
+	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_tokens,
+};
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent};
 use crate::chat::{ChatOptionsSet, PromptTokensDetails, StopReason, ToolCall, Usage};
 use crate::error::BoxError;
@@ -147,14 +149,14 @@ impl<S> OllamaStreamer<S> {
 			self.captured_data.stop_reason = data.x_take::<String>("done_reason").ok();
 
 			if self.options.capture_usage {
-				let prompt_tokens = data.x_get::<i32>("/prompt_eval_count").ok();
+				let prompt_tokens = usage_tokens(&data, "prompt_eval_count");
 				// `prompt_eval_cached_count` is the subset of the prompt tokens read
 				// from the KV cache; `prompt_eval_count` is the full input count.
 				// Ref: https://docs.ollama.com/api/usage
-				let cached_tokens = data.x_get::<i32>("/prompt_eval_cached_count").ok().filter(|v| *v > 0);
-				let completion_tokens = data.x_get::<i32>("/eval_count").ok();
+				let cached_tokens = usage_tokens(&data, "prompt_eval_cached_count").filter(|v| *v > 0);
+				let completion_tokens = usage_tokens(&data, "eval_count");
 				let total_tokens = match (prompt_tokens, completion_tokens) {
-					(Some(p), Some(c)) => Some(p + c),
+					(Some(p), Some(c)) => Some(sum_usage_tokens(&[p, c])),
 					_ => None,
 				};
 
@@ -513,6 +515,28 @@ mod tests {
 
 		// -- Check
 		assert!(matches!(event, Some(Err(Error::StreamParse { .. }))), "got {event:?}");
+
+		Ok(())
+	}
+
+	/// A usage total past `i32::MAX` on the done line clamps to `i32::MAX` instead of panicking or wrapping.
+	#[tokio::test]
+	async fn test_stream_usage_out_of_range_clamps_to_i32_max() -> Result<()> {
+		// -- Setup & Fixtures
+		let line = json!({"message": {"content": ""}, "done": true, "prompt_eval_count": i32::MAX, "eval_count": 1});
+		let streamer = support_streamer(vec![line.to_string()], ChatOptionsSet::default());
+
+		// -- Exec
+		let events = support_collect_events(streamer).await?;
+
+		// -- Check
+		let Some(InterStreamEvent::End(end)) = events.last() else {
+			panic!("expected End as last event, got {:?}", events.last());
+		};
+		let Some(usage) = end.captured_usage.as_ref() else {
+			panic!("usage expected");
+		};
+		assert_eq!(usage.total_tokens, Some(i32::MAX));
 
 		Ok(())
 	}

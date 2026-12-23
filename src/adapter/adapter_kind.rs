@@ -204,7 +204,7 @@ pub enum AdapterKind {
 	Kunavo,
 	/// Hopscotch: OpenAI-compatible LLM router, selected via the `hopscotch::` namespace.
 	/// Example: `hopscotch::z-ai/glm-5.3`. Website: <https://hopscotchlabs.ai>.
-	/// Uses `HOPSCOTCH_API_KEY`. Embeddings are not supported.
+	/// Uses `HOPSCOTCH_API_KEY`. Embeddings use an embedding model ID, e.g. `hopscotch::cohere/embed-english-v3.0`.
 	Hopscotch,
 	/// GMI Cloud: OpenAI-compatible inference API for open-weight and frontier models, selected via the `gmi::` namespace.
 	/// Example: `gmi::deepseek-ai/DeepSeek-V4-Flash`. Website: <https://www.gmicloud.ai>.
