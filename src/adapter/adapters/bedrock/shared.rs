@@ -119,7 +119,7 @@ fn async_stream_once(
 	})
 }
 
- // region:    --- Tests
+// region:    --- Tests
 
 #[cfg(test)]
 mod tests {
@@ -145,12 +145,15 @@ mod tests {
 		for (model_name, encoded_name) in cases {
 			let kind = AdapterKind::BedrockApi;
 			let model = ModelIden::new(kind, model_name);
-			for (service_type, operation) in [
-				(ServiceType::Chat, "converse"),
-				(ServiceType::ChatStream, "converse-stream"),
-			] {
+			for (service_type, operation) in
+				[(ServiceType::Chat, "converse"), (ServiceType::ChatStream, "converse-stream")]
+			{
 				let url = build_service_url(&model, service_type, Endpoint::from_static(base_url), kind)?;
-				assert_eq!(url, format!("{base_url}model/{encoded_name}/{operation}"), "{model_name}");
+				assert_eq!(
+					url,
+					format!("{base_url}model/{encoded_name}/{operation}"),
+					"{model_name}"
+				);
 			}
 		}
 		Ok(())
