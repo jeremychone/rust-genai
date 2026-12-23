@@ -6,6 +6,7 @@ use crate::chat::{ChatOptionsSet, FrameCtx, Usage};
 use crate::resolver::AuthData;
 use crate::webc::FrameTap;
 use crate::{Error, Result};
+use serde_json::Value;
 
 pub fn get_api_key(auth: AuthData, model: &ModelIden) -> Result<String> {
 	auth.single_key_value().map_err(|resolver_error| Error::Resolver {
@@ -19,6 +20,29 @@ pub fn new_frame_tap(model_iden: &ModelIden, options_set: &ChatOptionsSet<'_, '_
 	let sink = options_set.raw_frame_sink()?;
 	Some(FrameTap::new(sink, FrameCtx::new(model_iden.clone())))
 }
+
+// region:    --- Usage Tokens
+
+/// Reads the token count at `usage[field]`, saturating instead of overflowing or truncating.
+///
+/// Absent, `null`, or non-integer values read as `None`. An integer above `i32::MAX` clamps to
+/// `i32::MAX` instead of truncating or vanishing; a negative value passes through (a real provider
+/// never sends one). Kept infallible so a bad count never fails a request.
+pub fn usage_tokens(usage: &Value, field: &str) -> Option<i32> {
+	let number = usage.get(field)?.as_number()?;
+	if let Some(count) = number.as_i64() {
+		return Some(count.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
+	}
+	// A positive count above `i64::MAX` is the only other integer shape; it clamps too.
+	number.as_u64().map(|_| i32::MAX)
+}
+
+/// Sums usage token counts with saturation, never overflowing, panicking, or wrapping.
+pub fn sum_usage_tokens(counts: &[i32]) -> i32 {
+	counts.iter().copied().fold(0_i32, |sum, count| sum.saturating_add(count))
+}
+
+// endregion: --- Usage Tokens
 
 // region:    --- StreamerChatOptions
 
