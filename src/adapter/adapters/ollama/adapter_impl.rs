@@ -174,7 +174,7 @@ impl Adapter for OllamaAdapter {
 		}
 
 		// -- Usage
-		let usage = Self::into_usage(&mut body);
+		let usage = Self::into_usage(&body);
 
 		Ok(ChatResponse {
 			content,
@@ -261,7 +261,7 @@ impl Adapter for OllamaAdapter {
 			.map(|(index, vector)| Embedding::new(vector, index))
 			.collect();
 
-		let usage = Self::into_usage(&mut body);
+		let usage = Self::into_usage(&body);
 
 		Ok(EmbedResponse {
 			embeddings,
