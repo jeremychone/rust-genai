@@ -4,6 +4,8 @@
 
 - `!` deepseek - set default_max_tokens: 364000 (was unset before). If unset, capped at ~64k
 
+- `-` **openai** - With `normalize_reasoning_content`, an unclosed `<think>` block (e.g. `max_tokens` reached inside the thought) is now returned as reasoning instead of leaking into the answer text, and every `<think>...</think>` block is extracted instead of only the first.
+
 ## 2026-12-11 [v0.8.0-alpha.2](https://github.com/jeremychone/rust-genai/compare/v0.8.0-alpha.1...v0.8.0-alpha.2)
 
 - `+` New Adapters:

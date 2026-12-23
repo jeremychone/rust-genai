@@ -216,29 +216,34 @@ fn extract_think(content: String) -> (String, Option<String>) {
 	let start_tag = "<think>";
 	let end_tag = "</think>";
 
-	if let Some(start) = content.find(start_tag)
-		&& let Some(end) = content[start + start_tag.len()..].find(end_tag)
-	{
-		let start_pos = start;
-		let end_pos = start + start_tag.len() + end;
+	let mut cleaned = String::new();
+	let mut thoughts: Vec<&str> = Vec::new();
+	let mut rest = content.as_str();
 
-		let think_content = &content[start_pos + start_tag.len()..end_pos];
-		let think_content = think_content.trim();
+	while let Some(start) = rest.find(start_tag) {
+		cleaned.push_str(&rest[..start]);
+		let after_open = &rest[start + start_tag.len()..];
 
-		// Extract parts of the original content without cloning until necessary
-		let before_think = &content[..start_pos];
-		let after_think = &content[end_pos + end_tag.len()..];
+		match after_open.find(end_tag) {
+			Some(end) => {
+				thoughts.push(after_open[..end].trim());
+				// Remove the whitespace separating the think block from the answer
+				rest = after_open[end + end_tag.len()..].trim_start();
+			}
+			None => {
+				// Unclosed block (e.g. `max_tokens` reached inside the thought): the remainder is all reasoning
+				thoughts.push(after_open.trim());
+				rest = "";
+			}
+		}
+	}
+	cleaned.push_str(rest);
 
-		// Remove a leading newline in `after_think` if it starts with '\n'
-		let after_think = after_think.trim_start();
-
-		// Construct the final cleaned content in one allocation
-		let cleaned_content = format!("{before_think}{after_think}");
-
-		return (cleaned_content, Some(think_content.to_string()));
+	if thoughts.is_empty() {
+		return (content, None);
 	}
 
-	(content, None)
+	(cleaned, Some(thoughts.join("\n\n")))
 }
 
 fn parse_tool_calls(raw_tool_calls: Value) -> Result<Vec<ToolCall>> {
@@ -310,6 +315,36 @@ mod tests {
 
 	fn test_model() -> ModelIden {
 		ModelIden::new(AdapterKind::OpenAI, "gpt-4o-mini")
+	}
+
+	#[test]
+	fn test_extract_think_single_block() {
+		let (content, reasoning) = extract_think("<think>\nstep 1\n</think>\n\nthe answer".to_string());
+		assert_eq!(content, "the answer");
+		assert_eq!(reasoning.as_deref(), Some("step 1"));
+	}
+
+	// A reasoning model stopped by `max_tokens` inside its thought emits `<think>...` with no closing tag
+	#[test]
+	fn test_extract_think_unclosed_block_is_all_reasoning() {
+		let (content, reasoning) = extract_think("<think>\nstep 1, then step 2 and the budget ran out".to_string());
+		assert_eq!(content, "");
+		assert_eq!(reasoning.as_deref(), Some("step 1, then step 2 and the budget ran out"));
+	}
+
+	#[test]
+	fn test_extract_think_multiple_blocks() {
+		let (content, reasoning) =
+			extract_think("<think>first</think>Part one. <think>second</think>Part two.".to_string());
+		assert_eq!(content, "Part one. Part two.");
+		assert_eq!(reasoning.as_deref(), Some("first\n\nsecond"));
+	}
+
+	#[test]
+	fn test_extract_think_without_tags_is_untouched() {
+		let (content, reasoning) = extract_think("plain answer".to_string());
+		assert_eq!(content, "plain answer");
+		assert_eq!(reasoning, None);
 	}
 
 	#[test]
