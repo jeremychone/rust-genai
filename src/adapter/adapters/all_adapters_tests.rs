@@ -700,6 +700,42 @@ fn test_aigrow_dispatch_preserves_model_and_uses_aigrow_endpoint() -> Result<()>
 	Ok(())
 }
 
+#[test]
+fn test_flatkey_dispatch_preserves_model_and_uses_flatkey_endpoint() -> Result<()> {
+	let kind = AdapterKind::from_model("flatkey::deepseek-v4-1-flash-1214")?;
+	assert_eq!(kind, AdapterKind::Flatkey);
+	assert_eq!(kind.default_key_env_name(), Some("FLATKEY_API_KEY"));
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "flatkey::deepseek-v4-1-flash-1214"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+	let request = AdapterDispatcher::to_web_request_data(
+		target.clone(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	assert_eq!(request.url, "https://router.flatkey.ai/v1/chat/completions");
+	assert_eq!(request.payload["model"], "deepseek-v4-1-flash-1214");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	// Flatkey does not expose an embeddings endpoint.
+	let embed_res =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+	assert!(matches!(
+		embed_res,
+		Err(crate::Error::AdapterNotSupported {
+			adapter_kind: AdapterKind::Flatkey,
+			..
+		})
+	));
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]

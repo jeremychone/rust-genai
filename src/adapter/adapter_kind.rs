@@ -210,6 +210,10 @@ pub enum AdapterKind {
 	/// selected via the `aigrow::` namespace, e.g. `aigrow::claude-sonnet-5.5`.
 	/// Website: <https://aigrow.gg/ai-api>. Uses `AIGROW_API_KEY`. Embeddings are not supported.
 	Aigrow,
+	/// Flatkey: OpenAI-compatible API for DeepSeek, GLM, Qwen, Kimi and Gemini models,
+	/// selected via the `flatkey::` namespace, e.g. `flatkey::deepseek-v4-1-flash-1214`.
+	/// Website: <https://flatkey.ai>. Uses `FLATKEY_API_KEY`. Embeddings are not supported.
+	Flatkey,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -276,6 +280,7 @@ adapter_kind_str_maps! {
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
 	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
+	Flatkey            => "Flatkey",            "flatkey",             adapters::all_adapters::FlatkeyAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
