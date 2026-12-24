@@ -220,6 +220,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Hopscotch Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::Aigrow => {
+				type A = crate::adapter::adapters::all_adapters::[<Aigrow Adapter>];
+				$body
+			}
 			crate::adapter::AdapterKind::Gmi => {
 				type A = crate::adapter::adapters::all_adapters::[<Gmi Adapter>];
 				$body
