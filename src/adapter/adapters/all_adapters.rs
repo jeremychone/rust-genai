@@ -372,6 +372,17 @@ impl_pass_through_adapter!(
 	delegate: OpenAIAdapter,
 );
 
+// -- AIGROW
+pub struct AigrowAdapter;
+impl_pass_through_adapter!(
+	name: AigrowAdapter,
+	kind: AdapterKind::Aigrow,
+	key_env: Some("AIGROW_API_KEY"),
+	endpoint: "https://aigrow.gg/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
