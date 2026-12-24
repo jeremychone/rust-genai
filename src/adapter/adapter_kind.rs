@@ -210,6 +210,10 @@ pub enum AdapterKind {
 	/// selected via the `aigrow::` namespace, e.g. `aigrow::claude-sonnet-5.5`.
 	/// Website: <https://aigrow.gg/ai-api>. Uses `AIGROW_API_KEY`. Embeddings are not supported.
 	Aigrow,
+	/// GMI Cloud: OpenAI-compatible inference API for open-weight and frontier models, selected via the `gmi::` namespace.
+	/// Example: `gmi::deepseek-ai/DeepSeek-V4-Flash`. Website: <https://www.gmicloud.ai>.
+	/// Uses `GMI_API_KEY`. Embeddings are not supported.
+	Gmi,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -276,6 +280,7 @@ adapter_kind_str_maps! {
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
 	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
+	Gmi                => "Gmi",                "gmi",                 adapters::all_adapters::GmiAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

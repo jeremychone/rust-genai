@@ -383,6 +383,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- GMI Cloud
+pub struct GmiAdapter;
+impl_pass_through_adapter!(
+	name: GmiAdapter,
+	kind: AdapterKind::Gmi,
+	key_env: Some("GMI_API_KEY"),
+	endpoint: "https://api.gmi-serving.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
