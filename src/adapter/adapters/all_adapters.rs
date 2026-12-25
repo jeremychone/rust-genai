@@ -383,6 +383,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- Flatkey
+pub struct FlatkeyAdapter;
+impl_pass_through_adapter!(
+	name: FlatkeyAdapter,
+	kind: AdapterKind::Flatkey,
+	key_env: Some("FLATKEY_API_KEY"),
+	endpoint: "https://router.flatkey.ai/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
