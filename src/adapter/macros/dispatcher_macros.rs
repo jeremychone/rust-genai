@@ -224,6 +224,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Aigrow Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::AtmoRouter => {
+				type A = crate::adapter::adapters::all_adapters::[<AtmoRouter Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];
