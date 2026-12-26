@@ -141,17 +141,19 @@ fn test_anthropic_reasoning_zero_model_name_suffix() {
 	}
 }
 
-/// `Zero` must emit no reasoning fields on models that are off by default (claude-sonnet-4-5,
+/// `Zero` must omit `thinking` on models that are off by default (claude-sonnet-4-5,
 /// claude-opus-4-6) and on models that can't turn thinking off and reject `disabled` (Opus 5.5,
-/// Fable, Mythos), where omission is the only valid payload (see `AnthropicThinkingOff`).
+/// Fable, Mythos, newer releases). The latter get their lowest effort (see `AnthropicThinkingOff`).
 #[test]
 fn test_anthropic_reasoning_zero_other_models_omit_thinking() {
-	for model in [
-		"claude-sonnet-4-5",
-		"claude-opus-4-6",
-		"claude-opus-5-5",
-		"claude-fable-5",
-		"claude-mythos-5",
+	for (model, output_config) in [
+		("claude-sonnet-4-5", None),
+		("claude-opus-4-6", None),
+		("claude-opus-5-5", Some(json!({"effort": "low"}))),
+		("claude-opus-5-6", Some(json!({"effort": "low"}))),
+		("claude-sonnet-5-6", Some(json!({"effort": "low"}))),
+		("claude-fable-5", Some(json!({"effort": "low"}))),
+		("claude-mythos-5", Some(json!({"effort": "low"}))),
 	] {
 		let chat_options = ChatOptions::default().with_reasoning_effort(ReasoningEffort::Zero);
 		let options_set = ChatOptionsSet::default().with_chat_options(Some(&chat_options));
@@ -176,8 +178,8 @@ fn test_anthropic_reasoning_zero_other_models_omit_thinking() {
 		);
 		assert_eq!(
 			web_req.payload.get("output_config"),
-			None,
-			"output_config.effort must be omitted for {model}"
+			output_config.as_ref(),
+			"unexpected output_config for {model}"
 		);
 	}
 }

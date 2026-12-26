@@ -104,6 +104,8 @@ pub struct ChatOptions {
 	pub normalize_reasoning_content: Option<bool>,
 
 	/// Preferred reasoning effort, when supported by the provider.
+	///
+	/// Best effort: a level the model does not accept is mapped to a close one.
 	pub reasoning_effort: Option<ReasoningEffort>,
 
 	/// Verbosity (for OpenAI gpt-5),
@@ -317,6 +319,9 @@ impl ChatOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ReasoningEffort {
 	/// Explicitly request no reasoning.
+	///
+	/// Best effort: a model that can't turn reasoning off may still reason. On Claude models that
+	/// always think, the Anthropic and Bedrock adapters send the lowest effort the model accepts.
 	///
 	/// This differs from leaving `ChatOptions::reasoning_effort` unset, which expresses no
 	/// preference. `"none"` is accepted as a backward-compatible alias for `"zero"`.

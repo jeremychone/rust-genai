@@ -46,6 +46,6 @@ Handle the error where a streamed answer may be cut off.
 
 - Opus 5, Sonnet 5 and Haiku 5.5 take `{"type": "disabled"}`.
 - Sonnet 5.5 takes `{"type": "between_tools"}`, so it still thinks between tool calls.
-- Opus 5.5, Fable and Mythos, and any release newer than each family's newest table entry, omit `thinking` and keep the model default; they cannot turn thinking off.
+- Opus 5.5, Fable and Mythos, and any release newer than each family's newest table entry, omit `thinking` and send `output_config.effort: "low"`; they cannot turn thinking off, and `low` is their cheapest level.
 
 Use any non-`Zero` effort to keep reasoning on.
