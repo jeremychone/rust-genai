@@ -818,8 +818,11 @@ mod tests {
 			json!({ "thinking": { "type": "adaptive" }, "output_config": { "effort": "high" } })
 		);
 		assert_eq!(high_payload["inferenceConfig"], json!({ "maxTokens": 128_000 }));
-		// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`: no reasoning fields.
-		assert_eq!(zero_payload.get("additionalModelRequestFields"), None);
+		// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`: lowest effort instead.
+		assert_eq!(
+			zero_payload["additionalModelRequestFields"],
+			json!({ "output_config": { "effort": "low" } })
+		);
 		Ok(())
 	}
 

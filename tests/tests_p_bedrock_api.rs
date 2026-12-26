@@ -62,7 +62,7 @@ async fn test_chat_reasoning_claude_adaptive_high_ok() -> TestResult<()> {
 	common_tests::common_test_chat_reasoning_ok(MODEL_CLAUDE_ADAPTIVE, ReasoningEffort::High, None).await
 }
 
-/// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`, so `Zero` sends no reasoning fields.
+/// Opus 5.5 can't turn thinking off and rejects `thinking.type: disabled`, so `Zero` sends `effort: low`.
 #[tokio::test]
 #[serial(bedrock_api)]
 async fn test_chat_reasoning_claude_adaptive_zero_ok() -> TestResult<()> {
