@@ -383,6 +383,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- Scrokroad
+pub struct ScrokroadAdapter;
+impl_pass_through_adapter!(
+	name: ScrokroadAdapter,
+	kind: AdapterKind::Scrokroad,
+	key_env: Some("SCROKROAD_API_KEY"),
+	endpoint: "https://api.scrokroad.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- AtmoRouter
 pub struct AtmoRouterAdapter;
 impl_pass_through_adapter!(

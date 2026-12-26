@@ -210,6 +210,10 @@ pub enum AdapterKind {
 	/// selected via the `aigrow::` namespace, e.g. `aigrow::claude-sonnet-5.5`.
 	/// Website: <https://aigrow.gg/ai-api>. Uses `AIGROW_API_KEY`. Embeddings are not supported.
 	Aigrow,
+	/// Scrokroad: OpenAI-compatible API for open-weight models, selected via the `scrokroad::` namespace.
+	/// Example: `scrokroad::deepseek-v4.1-flash`. Docs: <https://scrokroad.com/docs>.
+	/// Uses `SCROKROAD_API_KEY`. Embeddings are not supported.
+	Scrokroad,
 	/// AtmoRouter: prepaid OpenAI-compatible gateway, selected via the `atmorouter::` namespace.
 	/// Example: `atmorouter::zai/glm-5.4`. Website: <https://atmorouter.dev>.
 	/// Uses `ATMOROUTER_API_KEY`. Embeddings are not supported.
@@ -280,6 +284,7 @@ adapter_kind_str_maps! {
 	Kunavo             => "Kunavo",             "kunavo",              adapters::all_adapters::KunavoAdapter;
 	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
+	Scrokroad          => "Scrokroad",          "scrokroad",           adapters::all_adapters::ScrokroadAdapter;
 	AtmoRouter         => "AtmoRouter",         "atmorouter",          adapters::all_adapters::AtmoRouterAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }

@@ -24,7 +24,7 @@ Also, now [v0.8.0-alpha/rc](https://crates.io/crates/genai/versions) in developm
 
 Supports many models and providers out of the box, including **Ollama** for local execution.
 
-Out-of-the-box providers and adapters: `openai`, `openai_resp`, `anthropic`, `gemini`, `gemini_ix`, `omlx`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`, `cohere`, `nebius`, `mimo`, `deepseek`, `mistral`, `minimax`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot` (moonshot.cn), `kimi` (moonshot.ai), `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `iteracompute`, `kunavo`, `hopscotch`, `aigrow`, `atmorouter`, `atlascloud`, `xai`
+Out-of-the-box providers and adapters: `openai`, `openai_resp`, `anthropic`, `gemini`, `gemini_ix`, `omlx`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`, `cohere`, `nebius`, `mimo`, `deepseek`, `mistral`, `minimax`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot` (moonshot.cn), `kimi` (moonshot.ai), `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `iteracompute`, `kunavo`, `hopscotch`, `aigrow`, `scrokroad`, `atmorouter`, `atlascloud`, `xai`
 
 Common models from OpenAI, Anthropic, and Gemini can be accessed by name, such as `gpt-6-luna`, `claude-...`, or `gemini-...`, and the appropriate adapter will be selected.
 
@@ -152,6 +152,7 @@ You can force a specific adapter by using the `adapter_kind::model_name` syntax.
 - `kunavo::claude-haiku-4-5` (Forces **Kunavo** adapter)
 - `hopscotch::z-ai/glm-5.3` (Forces **Hopscotch** adapter)
 - `aigrow::claude-sonnet-5.5` (Forces **AIGROW** adapter)
+- `scrokroad::deepseek-v4.1-flash` (Forces **Scrokroad** adapter)
 - `atmorouter::zai/glm-5.4` (Forces **AtmoRouter** adapter)
 - `atlascloud::qwen/qwen3.5-flash` (Forces **Atlas Cloud** adapter)
 - `genai_1::my-model-7b` (Forces **Custom** adapter with index 1)
