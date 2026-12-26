@@ -67,8 +67,17 @@ fn test_adapter_adapters_pass_through_max_tokens_fallback() -> Result<()> {
 		ChatRequest::from_user("hello"),
 		client_options,
 	)?;
-	let no_fallback = DeepSeekAdapter::to_web_request_data(
+	let deepseek_fallback = DeepSeekAdapter::to_web_request_data(
 		target(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+	let no_fallback = MistralAdapter::to_web_request_data(
+		ServiceTarget {
+			model: ModelIden::new(AdapterKind::Mistral, "mistral-large-4"),
+			..target()
+		},
 		ServiceType::Chat,
 		ChatRequest::from_user("hello"),
 		ChatOptionsSet::default(),
@@ -84,6 +93,7 @@ fn test_adapter_adapters_pass_through_max_tokens_fallback() -> Result<()> {
 	assert_eq!(fallback.payload["max_tokens"], 1024);
 	assert_eq!(override_req.payload["max_tokens"], 256);
 	assert_eq!(client_req.payload["max_tokens"], 512);
+	assert_eq!(deepseek_fallback.payload["max_tokens"], 364_000);
 	assert!(no_fallback.payload.get("max_tokens").is_none());
 	assert!(no_fallback.payload.get("max_completion_tokens").is_none());
 	assert!(override_req.payload.get("thinking").is_none());
