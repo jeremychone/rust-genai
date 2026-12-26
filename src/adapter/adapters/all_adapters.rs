@@ -394,6 +394,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- AtmoRouter
+pub struct AtmoRouterAdapter;
+impl_pass_through_adapter!(
+	name: AtmoRouterAdapter,
+	kind: AdapterKind::AtmoRouter,
+	key_env: Some("ATMOROUTER_API_KEY"),
+	endpoint: "https://atmorouter.dev/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(

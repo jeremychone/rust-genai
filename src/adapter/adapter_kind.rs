@@ -214,6 +214,10 @@ pub enum AdapterKind {
 	/// Example: `scrokroad::deepseek-v4.1-flash`. Docs: <https://scrokroad.com/docs>.
 	/// Uses `SCROKROAD_API_KEY`. Embeddings are not supported.
 	Scrokroad,
+	/// AtmoRouter: prepaid OpenAI-compatible gateway, selected via the `atmorouter::` namespace.
+	/// Example: `atmorouter::zai/glm-5.4`. Website: <https://atmorouter.dev>.
+	/// Uses `ATMOROUTER_API_KEY`. Embeddings are not supported.
+	AtmoRouter,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -281,6 +285,7 @@ adapter_kind_str_maps! {
 	Hopscotch          => "Hopscotch",          "hopscotch",           adapters::all_adapters::HopscotchAdapter;
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
 	Scrokroad          => "Scrokroad",          "scrokroad",           adapters::all_adapters::ScrokroadAdapter;
+	AtmoRouter         => "AtmoRouter",         "atmorouter",          adapters::all_adapters::AtmoRouterAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
