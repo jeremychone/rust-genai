@@ -47,7 +47,12 @@ fn sse(deltas: &[(serde_json::Value, Option<&str>)]) -> String {
 
 /// Streams the frames and returns the events in order (without Start) and the end.
 async fn run(deltas: &[(serde_json::Value, Option<&str>)]) -> (Vec<ChatStreamEvent>, StreamEnd) {
-	let port = serve(sse(deltas));
+	let (events, end) = run_body(sse(deltas)).await;
+	(events, end.expect("stream end"))
+}
+
+async fn run_body(body: String) -> (Vec<ChatStreamEvent>, Option<StreamEnd>) {
+	let port = serve(body);
 	let client = Client::builder().build().expect("client");
 	let target = ServiceTarget {
 		endpoint: Endpoint::from_owned(format!("http://127.0.0.1:{port}/v1/")),
@@ -66,11 +71,36 @@ async fn run(deltas: &[(serde_json::Value, Option<&str>)]) -> (Vec<ChatStreamEve
 	while let Some(event) = stream.next().await {
 		match event.expect("event") {
 			ChatStreamEvent::Start => {}
-			ChatStreamEvent::End(stream_end) => end = Some(stream_end),
+			ChatStreamEvent::End(stream_end) => assert!(end.replace(stream_end).is_none(), "duplicate stream end"),
 			other => events.push(other),
 		}
 	}
-	(events, end.expect("stream end"))
+	(events, end)
+}
+
+#[tokio::test]
+async fn clean_eof_after_finish_reason_preserves_trailing_usage() {
+	let body = concat!(
+		r#"data: {"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}]}"#,
+		"\n\n",
+		r#"data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}"#,
+		"\n\n",
+	);
+	let (_, end) = run_body(body.to_string()).await;
+	let end = end.expect("finish_reason followed by EOF should end the stream");
+	assert_eq!(end.captured_first_text(), Some("hi"));
+	assert!(matches!(
+		end.captured_stop_reason,
+		Some(genai::chat::StopReason::Completed(_))
+	));
+	assert_eq!(end.captured_usage.expect("usage").total_tokens, Some(3));
+}
+
+#[tokio::test]
+async fn eof_without_finish_reason_does_not_complete_a_partial_stream() {
+	let body = "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n";
+	let (_, end) = run_body(body.to_string()).await;
+	assert!(end.is_none());
 }
 
 fn tool_call_delta(index: u32, id: &str, city: &str) -> serde_json::Value {
