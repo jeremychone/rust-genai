@@ -27,6 +27,21 @@ fn test_kunavo_lists_only_chat_models_without_filtering_custom_endpoints() -> Re
 }
 
 #[test]
+fn test_haryai_lists_only_chat_models() -> Result<()> {
+	let body = json!({"data": [
+		{"id": "deepseek-flash", "model_type": "text"},
+		{"id": "gemini-nano-banana-3", "model_type": "image"},
+		{"id": "kling-4.5-preview", "model_type": "video"},
+		{"id": "dola-seed-audio-1-5-261128", "model_type": "audio"},
+		{"id": "deepseek-v4-flash"}
+	]});
+
+	let chat = OpenAIAdapter::parse_model_names(AdapterKind::HaryAi, body)?;
+	assert_eq!(chat, ["deepseek-flash", "deepseek-v4-flash"]);
+	Ok(())
+}
+
+#[test]
 fn test_cache_control_without_eligible_content_does_not_fail_chat_completion() -> Result<()> {
 	// -- Setup & Fixtures
 	let target = ServiceTarget {

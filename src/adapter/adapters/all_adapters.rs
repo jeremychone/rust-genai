@@ -405,6 +405,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- HaryAI
+pub struct HaryAiAdapter;
+impl_pass_through_adapter!(
+	name: HaryAiAdapter,
+	kind: AdapterKind::HaryAi,
+	key_env: Some("HARYAI_API_KEY"),
+	endpoint: "https://api.haryai.com/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
