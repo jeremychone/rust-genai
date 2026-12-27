@@ -218,6 +218,10 @@ pub enum AdapterKind {
 	/// Example: `atmorouter::zai/glm-5.4`. Website: <https://atmorouter.dev>.
 	/// Uses `ATMOROUTER_API_KEY`. Embeddings are not supported.
 	AtmoRouter,
+	/// HaryAI: third-party OpenAI-compatible gateway, selected via the `haryai::` namespace.
+	/// Example: `haryai::deepseek-flash`. Docs: <https://haryai.com/en/docs/api>.
+	/// Uses `HARYAI_API_KEY`. Embeddings are not supported.
+	HaryAi,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -286,6 +290,7 @@ adapter_kind_str_maps! {
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
 	Scrokroad          => "Scrokroad",          "scrokroad",           adapters::all_adapters::ScrokroadAdapter;
 	AtmoRouter         => "AtmoRouter",         "atmorouter",          adapters::all_adapters::AtmoRouterAdapter;
+	HaryAi             => "HaryAI",             "haryai",              adapters::all_adapters::HaryAiAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

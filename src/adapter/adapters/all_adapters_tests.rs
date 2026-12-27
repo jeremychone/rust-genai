@@ -905,6 +905,49 @@ fn test_atmorouter_dispatch_preserves_model_and_uses_atmorouter_endpoint() -> Re
 	Ok(())
 }
 
+#[test]
+fn test_haryai_dispatch_preserves_model_and_uses_haryai_endpoint() -> Result<()> {
+	// -- Setup & Fixtures
+	let kind = AdapterKind::from_model("haryai::deepseek-flash")?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "haryai::deepseek-flash"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let request = AdapterDispatcher::to_web_request_data(
+		target.clone(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::HaryAi);
+	assert_eq!(kind.default_key_env_name(), Some("HARYAI_API_KEY"));
+	assert_eq!(request.url, "https://api.haryai.com/v1/chat/completions");
+	assert_eq!(request.payload.x_get::<String>("model")?, "deepseek-flash");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+
+	// -- Exec & Check
+	// HaryAI does not expose an embeddings endpoint.
+	let embed_res =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+	assert!(matches!(
+		embed_res,
+		Err(crate::Error::AdapterNotSupported {
+			adapter_kind: AdapterKind::HaryAi,
+			..
+		})
+	));
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]

@@ -646,6 +646,15 @@ impl OpenAIAdapter {
 				{
 					continue;
 				}
+				// HaryAI's catalog does too; its `model_type` is absent on some chat aliases.
+				if matches!(kind, AdapterKind::HaryAi)
+					&& model
+						.pointer("/model_type")
+						.and_then(Value::as_str)
+						.is_some_and(|model_type| model_type != "text")
+				{
+					continue;
+				}
 				let model_name: String = model.x_take("id")?;
 				models.push(model_name);
 			}
