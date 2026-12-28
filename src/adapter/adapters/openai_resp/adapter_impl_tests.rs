@@ -745,3 +745,53 @@ fn test_openai_resp_include_reasoning_opts_into_summary_and_encrypted_content() 
 	assert_eq!(include_payload["reasoning"]["summary"], "detailed");
 	assert_eq!(include_payload["include"], json!(["reasoning.encrypted_content"]));
 }
+
+// region:    --- Keyless
+
+fn resp_web_req(auth: AuthData) -> crate::Result<WebRequestData> {
+	let target = ServiceTarget {
+		endpoint: Endpoint::from_static("https://keyless.example.com/v1/"),
+		auth,
+		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5"),
+	};
+
+	OpenAIRespAdapter::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)
+}
+
+#[test]
+fn test_openai_resp_auth_none_omits_authorization_header() -> Result<()> {
+	let web_req = resp_web_req(AuthData::None)?;
+
+	assert!(web_req.headers.get("Authorization").is_none());
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_resp_auth_key_sets_authorization_header() -> Result<()> {
+	let web_req = resp_web_req(AuthData::from_single("test-key"))?;
+
+	assert_eq!(web_req.headers.get("Authorization"), Some("Bearer test-key"));
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_resp_missing_env_still_fails() {
+	let res = resp_web_req(AuthData::from_env("GENAI_TEST_ENV_NAME_THAT_IS_NOT_SET"));
+
+	assert!(matches!(
+		res,
+		Err(Error::Resolver {
+			resolver_error: crate::resolver::Error::ApiKeyEnvNotFound { .. },
+			..
+		})
+	));
+}
+
+// endregion: --- Keyless

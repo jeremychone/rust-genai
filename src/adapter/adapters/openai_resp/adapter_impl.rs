@@ -1,5 +1,4 @@
 use super::{OpenAIRespStreamer, RespResponse, extract_resp_reasoning_texts};
-use crate::adapter::adapters::openai::OpenAIAdapter;
 use crate::adapter::adapters::openai::cache_policy::{
 	OpenAiPromptCachePolicy, OpenAiProtocol, openai_prompt_cache_policy, requires_explicit_cache,
 	supports_openai_responses_prompt_cache_options,
@@ -8,6 +7,7 @@ use crate::adapter::adapters::openai::openai_rejects_sampling_params;
 use crate::adapter::adapters::openai::schema::{
 	OpenAiResponseFormatPlan, response_format_plan, tool_parameters_schema,
 };
+use crate::adapter::adapters::openai::{OpenAIAdapter, is_keyless_openai};
 use crate::adapter::adapters::support::get_api_key;
 use crate::adapter::{Adapter, AdapterDispatcher, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
@@ -96,14 +96,16 @@ impl Adapter for OpenAIRespAdapter {
 		};
 		let response_format_plan = response_format_plan(&chat_options);
 
-		// -- api_key
-		let api_key = get_api_key(auth, &model)?;
-
 		// -- url
 		let url = AdapterDispatcher::get_service_url(&model, service_type, endpoint)?;
 
-		// -- headers
-		let headers = Headers::from(("Authorization".to_string(), format!("Bearer {api_key}")));
+		// -- api_key / headers
+		let headers = if is_keyless_openai(&model, &auth) {
+			Headers::default()
+		} else {
+			let api_key = get_api_key(auth, &model)?;
+			Headers::from(("Authorization".to_string(), format!("Bearer {api_key}")))
+		};
 
 		let stream = matches!(service_type, ServiceType::ChatStream);
 
