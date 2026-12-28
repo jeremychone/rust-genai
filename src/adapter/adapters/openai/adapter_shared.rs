@@ -6,7 +6,7 @@ use super::cache_policy::{
 };
 use super::schema::{OpenAiResponseFormatPlan, response_format_plan, tool_parameters_schema};
 use crate::adapter::adapters::openai::OpenAIAdapter;
-use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail};
+use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail, sum_usage_tokens};
 use crate::adapter::{AdapterDispatcher, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
 	BinarySource, CacheControl, ChatOptionsSet, ChatRequest, ChatRole, ContentPart, ReasoningEffort, ToolChoice, Usage,
@@ -351,7 +351,7 @@ impl OpenAIAdapter {
 			&& let Some(reasoning_tokens) = usage.completion_tokens_details.as_ref().and_then(|d| d.reasoning_tokens)
 		{
 			let completion_tokens = usage.completion_tokens.unwrap_or(0);
-			usage.completion_tokens = Some(completion_tokens + reasoning_tokens)
+			usage.completion_tokens = Some(sum_usage_tokens(&[completion_tokens, reasoning_tokens]))
 		}
 
 		usage
