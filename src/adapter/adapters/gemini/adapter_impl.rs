@@ -1,10 +1,13 @@
 use crate::adapter::adapters::gemini::GeminiStreamer;
-use crate::adapter::adapters::support::get_api_key;
+use crate::adapter::adapters::support::{
+	ensure_usage_object, get_api_key, sum_usage_tokens, usage_error, usage_tokens,
+};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
 	Binary, BinarySource, ChatOptionsSet, ChatRequest, ChatResponse, ChatResponseFormat, ChatRole, ChatStream,
 	ChatStreamResponse, CompletionTokensDetails, ContentPart, CustomPart, MessageContent, PromptTokensDetails,
 	ReasoningEffort, StopReason, Tool, ToolCall, ToolChoice, ToolConfig, ToolName, ToolResponse, Usage,
+	UsageParseError,
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::StreamRequest as RequestBuilder;
@@ -540,11 +543,23 @@ impl GeminiAdapter {
 	}
 
 	/// See gemini doc: https://ai.google.dev/api/generate-content#UsageMetadata
-	pub(in crate::adapter) fn into_usage(mut usage_value: Value) -> Usage {
-		let total_tokens: Option<i32> = usage_value.x_take("totalTokenCount").ok();
+	pub(in crate::adapter) fn into_usage(usage_value: Value) -> Usage {
+		if usage_value.is_null() {
+			return Usage::default();
+		}
+		let raw_usage = usage_value.clone();
+		let mut parse_error: Option<UsageParseError> = None;
+		if !ensure_usage_object(&usage_value, &mut parse_error) {
+			return Usage {
+				error: usage_error(raw_usage, parse_error),
+				..Default::default()
+			};
+		}
+
+		let total_tokens = usage_tokens(&usage_value, "totalTokenCount", &mut parse_error);
 
 		// -- Compute prompt tokens
-		let prompt_tokens: Option<i32> = usage_value.x_take("promptTokenCount").ok();
+		let prompt_tokens = usage_tokens(&usage_value, "promptTokenCount", &mut parse_error);
 		// Note: https://developers.googleblog.com/en/gemini-2-5-models-now-support-implicit-caching/
 		//       It does say `cached_content_token_count`, but in the json, it's probably
 		//       `cachedContenTokenCount` (Could not verify for implicit cache, did not see it yet)
@@ -558,13 +573,15 @@ impl GeminiAdapter {
 		//       total_token_count: 696433
 		//       ```
 		//       So, in short same as Open asi
-		let g_cached_tokens: Option<i32> = usage_value.x_take("cachedContentTokenCount").ok();
+		let g_cached_tokens = usage_tokens(&usage_value, "cachedContentTokenCount", &mut parse_error);
 
 		// When using urlContext or search, Gemini sticks those token counts into
 		// a separate field called toolUsePromptTokenCount. We are just adding that to the input prompt
-		let g_tool_use_tokens: Option<i32> = usage_value.x_take("toolUsePromptTokenCount").ok();
+		let g_tool_use_tokens = usage_tokens(&usage_value, "toolUsePromptTokenCount", &mut parse_error);
 		let prompt_tokens = match (prompt_tokens, g_tool_use_tokens) {
-			(Some(prompt), Some(tool_use)) => Some(prompt + tool_use),
+			(Some(prompt), Some(tool_use)) => {
+				Some(sum_usage_tokens("prompt_tokens", &[prompt, tool_use], &mut parse_error))
+			}
 			(None, Some(tool_use)) => Some(tool_use),
 			(prompt, None) => prompt,
 		};
@@ -577,8 +594,8 @@ impl GeminiAdapter {
 		});
 
 		// -- Compute completion tokens
-		let g_candidate_tokens: Option<i32> = usage_value.x_take("candidatesTokenCount").ok();
-		let g_thoughts_tokens: Option<i32> = usage_value.x_take("thoughtsTokenCount").ok();
+		let g_candidate_tokens = usage_tokens(&usage_value, "candidatesTokenCount", &mut parse_error);
+		let g_thoughts_tokens = usage_tokens(&usage_value, "thoughtsTokenCount", &mut parse_error);
 		// IMPORTANT: For Gemini, the `thoughtsTokenCount` (~reasoning_tokens) is not included
 		//            in the root `candidatesTokenCount` (~completion_tokens).
 		//            Therefore, some computation is needed to normalize it in the "OpenAI API Way,"
@@ -586,7 +603,11 @@ impl GeminiAdapter {
 		//            and the details provide a breakdown of the specific components.
 		let (completion_tokens, completion_tokens_details) = match (g_candidate_tokens, g_thoughts_tokens) {
 			(Some(c_tokens), Some(t_tokens)) => (
-				Some(c_tokens + t_tokens),
+				Some(sum_usage_tokens(
+					"completion_tokens",
+					&[c_tokens, t_tokens],
+					&mut parse_error,
+				)),
 				Some(CompletionTokensDetails {
 					accepted_prediction_tokens: None,
 					rejected_prediction_tokens: None,
@@ -618,6 +639,8 @@ impl GeminiAdapter {
 			completion_tokens_details,
 
 			total_tokens,
+
+			error: usage_error(raw_usage, parse_error),
 		}
 	}
 

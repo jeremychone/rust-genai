@@ -1,9 +1,11 @@
 use crate::adapter::adapters::cohere::CohereStreamer;
-use crate::adapter::adapters::support::get_api_key;
+use crate::adapter::adapters::support::{
+	ensure_usage_object, get_api_key, sum_usage_tokens, usage_error, usage_tokens,
+};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
 	ChatOptionsSet, ChatRequest, ChatResponse, ChatRole, ChatStream, ChatStreamResponse, MessageContent, StopReason,
-	Usage,
+	Usage, UsageParseError,
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::StreamRequest as RequestBuilder;
@@ -213,18 +215,33 @@ impl CohereAdapter {
 	///    "output_tokens": 24
 	///  }
 	/// ```
-	pub(super) fn into_usage(mut usage_value: Value) -> Usage {
-		let prompt_tokens: Option<i32> = usage_value.x_take("input_tokens").ok();
-		let completion_tokens: Option<i32> = usage_value.x_take("output_tokens").ok();
+	pub(super) fn into_usage(usage_value: Value) -> Usage {
+		if usage_value.is_null() {
+			return Usage::default();
+		}
+		let raw_usage = usage_value.clone();
+		let mut parse_error: Option<UsageParseError> = None;
+		if !ensure_usage_object(&usage_value, &mut parse_error) {
+			return Usage {
+				error: usage_error(raw_usage, parse_error),
+				..Default::default()
+			};
+		}
+
+		let prompt_tokens = usage_tokens(&usage_value, "input_tokens", &mut parse_error);
+		let completion_tokens = usage_tokens(&usage_value, "output_tokens", &mut parse_error);
 
 		// Compute total tokens
 		let total_tokens = if prompt_tokens.is_some() || completion_tokens.is_some() {
-			Some(prompt_tokens.unwrap_or(0) + completion_tokens.unwrap_or(0))
+			Some(sum_usage_tokens(
+				"total_tokens",
+				&[prompt_tokens.unwrap_or(0), completion_tokens.unwrap_or(0)],
+				&mut parse_error,
+			))
 		} else {
 			None
 		};
 
-		#[allow(deprecated)]
 		Usage {
 			prompt_tokens,
 			// for now, None for Cohere
@@ -235,6 +252,8 @@ impl CohereAdapter {
 			completion_tokens_details: None,
 
 			total_tokens,
+
+			error: usage_error(raw_usage, parse_error),
 		}
 	}
 

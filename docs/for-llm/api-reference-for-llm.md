@@ -593,10 +593,24 @@ Module: `genai::chat::printer`.
 - `prompt_tokens_details`: `cache_creation_tokens`, `cached_tokens`, `audio_tokens`.
     - `cache_creation_details`: `ephemeral_5m_tokens`, `ephemeral_1h_tokens`.
 - `completion_tokens_details`: `reasoning_tokens`, `audio_tokens`, `accepted_prediction_tokens`, `rejected_prediction_tokens`.
+- `error`: `Option<UsageError>` - a non-fatal usage parsing problem (see below). `None` when the usage was valid or absent.
 - `compact_details()`: Removes detail objects that contain only `None` fields.
 - Updated in v0.6.0: prompt cache usage includes TTL-specific `cache_creation_details` when providers return 5-minute or 1-hour cache creation breakdowns.
 
 Note: All token fields are `Option<i32>`. Zero values from providers are deserialized as `None`.
+
+#### `UsageError` and `UsageParseError`
+
+Usage is secondary metadata: a malformed count never fails the call or the stream. The response keeps the counts it could read, and the problem is reported in `Usage::error`:
+
+- `raw_usage`: the provider's usage payload as received (only the usage object, not the whole response; Ollama's top-level fields are narrowed to its token-count fields). The library never logs it automatically.
+- `error`: `UsageParseError`:
+  - `InvalidTokenCount { field }`: the field carried a value that is not a non-negative integer (a string, a fraction, a negative number, ...); the field reads as `None`.
+  - `ClippedTokenCount { field }`: a count above `i32::MAX` was clamped to `i32::MAX`.
+  - `ClippedTokenTotal { field }`: a computed total overflowed `i32::MAX` and was clamped.
+  - `InvalidUsagePayload { message }`: the usage payload (or a nested details object) had the wrong JSON shape.
+
+`Usage::error` is omitted when serializing `None`, and existing `Usage` JSON without `error` still deserializes. Only the first problem found is reported; valid or absent usage produces no diagnostic. Streaming reports the first problem found across the usage snapshots received.
 
 ## Resolvers & Auth
 

@@ -42,7 +42,7 @@ fn take_usage(message_data: &mut Value, path: &str, adapter_kind: AdapterKind) -
 
 fn into_non_empty_usage(adapter_kind: AdapterKind, usage_value: Value) -> Option<Usage> {
 	let usage = OpenAIAdapter::into_usage(adapter_kind, usage_value);
-	usage_has_token_counts(&usage).then_some(usage)
+	(usage_has_token_counts(&usage) || usage.error.is_some()).then_some(usage)
 }
 
 fn usage_has_token_counts(usage: &Usage) -> bool {
@@ -51,6 +51,7 @@ fn usage_has_token_counts(usage: &Usage) -> bool {
 		|| usage.total_tokens.is_some()
 		|| usage.prompt_tokens_details.is_some()
 		|| usage.completion_tokens_details.is_some()
+		|| usage.error.is_some()
 }
 
 fn capture_usage_tail(
@@ -692,6 +693,54 @@ mod tests {
 
 		assert!(usage.is_none());
 		assert!(message_data.get("usage").is_some_and(Value::is_null));
+	}
+
+	#[test]
+	fn test_take_finish_reason_usage_keeps_malformed_usage_with_error() {
+		let mut message_data = serde_json::json!({
+			"usage": {
+				"prompt_tokens": 11,
+				"completion_tokens": "oops"
+			}
+		});
+
+		let usage = take_finish_reason_usage(&mut message_data, AdapterKind::OpenAI, true)
+			.expect("malformed usage must still be reported");
+
+		assert_eq!(usage.prompt_tokens, Some(11));
+		assert_eq!(usage.completion_tokens, None);
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::InvalidTokenCount {
+				field: "completion_tokens".to_string()
+			}
+		);
+		assert_eq!(error.raw_usage["completion_tokens"], "oops");
+	}
+
+	#[test]
+	fn test_capture_usage_tail_keeps_usage_that_only_has_an_error() {
+		let mut captured_usage: Option<Usage> = Some(Usage {
+			error: Some(crate::chat::UsageError {
+				raw_usage: Box::new(serde_json::json!({"prompt_tokens": "bad"})),
+				error: crate::chat::UsageParseError::InvalidTokenCount {
+					field: "prompt_tokens".to_string(),
+				},
+			}),
+			..Default::default()
+		});
+		let mut message_data = serde_json::json!({
+			"usage": {"prompt_tokens": 259, "completion_tokens": 16, "total_tokens": 275}
+		});
+
+		capture_usage_tail(&mut captured_usage, &mut message_data, AdapterKind::DeepSeek, true);
+
+		let usage = captured_usage.expect("existing usage should not be replaced");
+		assert!(
+			usage.error.is_some(),
+			"a later usage tail must not drop the reported error"
+		);
 	}
 
 	#[test]

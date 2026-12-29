@@ -2,13 +2,15 @@ use super::AnthropicAdapter;
 use super::ant_model::{AnthropicMaxTokens, AnthropicModel, AnthropicModelCapabilities};
 use crate::Result;
 use crate::adapter::adapters::anthropic::ant_reasoning::insert_anthropic_reasoning;
-use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail, sum_usage_tokens, usage_tokens};
+use crate::adapter::adapters::support::{
+	ensure_usage_object, get_api_key, is_reasoning_detail, sum_usage_tokens, usage_error, usage_tokens,
+};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
 	Binary, BinarySource, CacheControl, CacheCreationDetails, ChatOptionsSet, ChatRequest, ChatResponse,
 	ChatResponseFormat, ChatRole, CompletionTokensDetails, ContentPart, JsonSchemaDialect, MessageContent,
 	PromptTokensDetails, ReasoningEffort, StopReason, Tool, ToolCall, ToolChoice, ToolConfig, ToolName, Usage,
-	sanitize_json_schema,
+	UsageParseError, sanitize_json_schema,
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::{WebClient, WebResponse};
@@ -59,12 +61,26 @@ impl AnthropicAdapter {
 	}
 
 	pub(in crate::adapter::adapters) fn into_usage(usage_value: Value) -> Usage {
+		if usage_value.is_null() {
+			return Usage::default();
+		}
+		let raw_usage = usage_value.clone();
+		let mut parse_error: Option<UsageParseError> = None;
+		if !ensure_usage_object(&usage_value, &mut parse_error) {
+			return Usage {
+				error: usage_error(raw_usage, parse_error),
+				..Default::default()
+			};
+		}
+
 		// IMPORTANT: For Anthropic, the `input_tokens` does not include `cache_creation_input_tokens` or `cache_read_input_tokens`.
 		// Therefore, it must be normalized in the OpenAI style, where it includes both cached and written tokens (for symmetry).
-		let input_tokens = usage_tokens(&usage_value, "input_tokens").unwrap_or(0);
-		let cache_creation_input_tokens = usage_tokens(&usage_value, "cache_creation_input_tokens").unwrap_or(0);
-		let cache_read_input_tokens = usage_tokens(&usage_value, "cache_read_input_tokens").unwrap_or(0);
-		let completion_tokens = usage_tokens(&usage_value, "output_tokens").unwrap_or(0);
+		let input_tokens = usage_tokens(&usage_value, "input_tokens", &mut parse_error).unwrap_or(0);
+		let cache_creation_input_tokens =
+			usage_tokens(&usage_value, "cache_creation_input_tokens", &mut parse_error).unwrap_or(0);
+		let cache_read_input_tokens =
+			usage_tokens(&usage_value, "cache_read_input_tokens", &mut parse_error).unwrap_or(0);
+		let completion_tokens = usage_tokens(&usage_value, "output_tokens", &mut parse_error).unwrap_or(0);
 		// Anthropic reports the thinking share of `output_tokens` as
 		// `output_tokens_details.thinking_tokens` (adaptive thinking). It maps to
 		// `completion_tokens_details.reasoning_tokens`, the field the OpenAI and Gemini
@@ -72,17 +88,24 @@ impl AnthropicAdapter {
 		// already includes it, so `completion_tokens` needs no normalization.
 		let thinking_tokens = usage_value
 			.get("output_tokens_details")
-			.and_then(|details| usage_tokens(details, "thinking_tokens"))
+			.filter(|details| details.is_object())
+			.and_then(|details| usage_tokens(details, "thinking_tokens", &mut parse_error))
 			.filter(|&tokens| tokens > 0);
 
 		// Parse cache_creation breakdown if present (TTL-specific breakdown)
-		let cache_creation_details = usage_value.get("cache_creation").and_then(parse_cache_creation_details);
+		let cache_creation_details = usage_value
+			.get("cache_creation")
+			.and_then(|cache_creation| parse_cache_creation_details(cache_creation, &mut parse_error));
 
 		// compute the prompt_tokens
-		let prompt_tokens = sum_usage_tokens(&[input_tokens, cache_creation_input_tokens, cache_read_input_tokens]);
+		let prompt_tokens = sum_usage_tokens(
+			"prompt_tokens",
+			&[input_tokens, cache_creation_input_tokens, cache_read_input_tokens],
+			&mut parse_error,
+		);
 
 		// Compute total_tokens
-		let total_tokens = sum_usage_tokens(&[prompt_tokens, completion_tokens]);
+		let total_tokens = sum_usage_tokens("total_tokens", &[prompt_tokens, completion_tokens], &mut parse_error);
 
 		// For now the logic is to have a Some of PromptTokensDetails if at least one of those value is not 0
 		// TODO: Needs to be normalized across adapters.
@@ -111,6 +134,8 @@ impl AnthropicAdapter {
 			}),
 
 			total_tokens: Some(total_tokens),
+
+			error: usage_error(raw_usage, parse_error),
 		}
 	}
 
@@ -931,9 +956,12 @@ fn cache_control_to_json(cache_control: &CacheControl) -> Value {
 ///     "ephemeral_1h_input_tokens": 100
 /// }
 /// ```
-pub(super) fn parse_cache_creation_details(cache_creation: &Value) -> Option<CacheCreationDetails> {
-	let ephemeral_5m_tokens = usage_tokens(cache_creation, "ephemeral_5m_input_tokens");
-	let ephemeral_1h_tokens = usage_tokens(cache_creation, "ephemeral_1h_input_tokens");
+pub(super) fn parse_cache_creation_details(
+	cache_creation: &Value,
+	parse_error: &mut Option<UsageParseError>,
+) -> Option<CacheCreationDetails> {
+	let ephemeral_5m_tokens = usage_tokens(cache_creation, "ephemeral_5m_input_tokens", parse_error);
+	let ephemeral_1h_tokens = usage_tokens(cache_creation, "ephemeral_1h_input_tokens", parse_error);
 
 	// Only return Some if at least one TTL has tokens
 	if ephemeral_5m_tokens.is_some() || ephemeral_1h_tokens.is_some() {

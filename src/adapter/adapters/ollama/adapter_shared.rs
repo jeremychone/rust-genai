@@ -3,9 +3,10 @@
 use super::OllamaAdapter;
 use crate::Headers;
 use crate::adapter::AdapterKind;
-use crate::adapter::adapters::support::{sum_usage_tokens, usage_tokens};
+use crate::adapter::adapters::support::{sum_usage_tokens, usage_error, usage_tokens};
 use crate::chat::{
 	Binary, BinarySource, ChatRequest, ChatResponseFormat, ContentPart, PromptTokensDetails, Tool, ToolName, Usage,
+	UsageParseError,
 };
 use crate::resolver::Endpoint;
 use crate::webc::WebClient;
@@ -57,15 +58,33 @@ impl OllamaAdapter {
 		Ok(models)
 	}
 
+	/// Extracts only Ollama's token-count fields from a response body.
+	///
+	/// Ollama reports counts at the body root (next to the content), so this keeps the
+	/// `raw_usage` diagnostic payload limited to the usage fields.
+	pub(in crate::adapter::adapters) fn usage_payload(body: &Value) -> Value {
+		const FIELDS: [&str; 3] = ["prompt_eval_count", "prompt_eval_cached_count", "eval_count"];
+		let mut payload = serde_json::Map::new();
+		for field in FIELDS {
+			if let Some(value) = body.get(field) {
+				payload.insert(field.to_string(), value.clone());
+			}
+		}
+		Value::Object(payload)
+	}
+
 	pub(in crate::adapter::adapters) fn into_usage(body: &Value) -> Usage {
-		let prompt_tokens = usage_tokens(body, "prompt_eval_count");
+		let raw_usage = Self::usage_payload(body);
+		let mut parse_error: Option<UsageParseError> = None;
+
+		let prompt_tokens = usage_tokens(body, "prompt_eval_count", &mut parse_error);
 		// `prompt_eval_cached_count` is the subset of the prompt tokens served
 		// from the KV cache; `prompt_eval_count` remains the full input count.
 		// Ref: https://docs.ollama.com/api/usage
-		let cached_tokens = usage_tokens(body, "prompt_eval_cached_count").filter(|v| *v > 0);
-		let completion_tokens = usage_tokens(body, "eval_count");
+		let cached_tokens = usage_tokens(body, "prompt_eval_cached_count", &mut parse_error).filter(|v| *v > 0);
+		let completion_tokens = usage_tokens(body, "eval_count", &mut parse_error);
 		let total_tokens = match (prompt_tokens, completion_tokens) {
-			(Some(p), Some(c)) => Some(sum_usage_tokens(&[p, c])),
+			(Some(p), Some(c)) => Some(sum_usage_tokens("total_tokens", &[p, c], &mut parse_error)),
 			_ => None,
 		};
 
@@ -77,6 +96,7 @@ impl OllamaAdapter {
 			}),
 			completion_tokens,
 			total_tokens,
+			error: usage_error(raw_usage, parse_error),
 			..Default::default()
 		}
 	}
@@ -420,6 +440,31 @@ mod tests {
 		let body = json!({"prompt_eval_count": i32::MAX, "eval_count": 1});
 		let usage = OllamaAdapter::into_usage(&body);
 		assert_eq!(usage.total_tokens, Some(i32::MAX));
+	}
+
+	#[test]
+	fn test_into_usage_malformed_count_is_reported() {
+		let body = json!({"model": "qwen3", "done": true, "prompt_eval_count": 21, "eval_count": "forty"});
+		let usage = OllamaAdapter::into_usage(&body);
+
+		assert_eq!(usage.prompt_tokens, Some(21));
+		assert_eq!(usage.completion_tokens, None);
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::InvalidTokenCount {
+				field: "eval_count".to_string()
+			}
+		);
+		assert_eq!(error.raw_usage["eval_count"], "forty");
+	}
+
+	#[test]
+	fn test_into_usage_valid_payload_has_no_error() {
+		let body = json!({"prompt_eval_count": 21, "eval_count": 40});
+		let usage = OllamaAdapter::into_usage(&body);
+		assert_eq!(usage.total_tokens, Some(61));
+		assert!(usage.error.is_none());
 	}
 }
 

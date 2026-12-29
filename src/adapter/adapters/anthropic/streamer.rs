@@ -1,10 +1,11 @@
 use super::parse_cache_creation_details;
 use crate::adapter::adapters::support::{
-	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_tokens,
+	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_error, usage_tokens,
 };
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent, InterStreamThoughtBlock};
 use crate::chat::{
 	ChatOptionsSet, CompletionTokensDetails, CustomPart, PromptTokensDetails, StopReason, ToolCall, Usage,
+	UsageParseError,
 };
 use crate::webc::{Event, EventSourceStream};
 use crate::{Error, ModelIden, Result};
@@ -333,13 +334,16 @@ impl futures::Stream for AnthropicStreamer {
 							// Capture the usage
 							let captured_usage = if self.options.capture_usage {
 								self.captured_data.usage.take().map(|mut usage| {
-									// Compute the total if any of input/output are not null
+									// Compute the total if any of input/output are not null.
+									// Any clipping was already reported by `merge_usage_snapshot`
+									// when the second half arrived.
 									if usage.prompt_tokens.is_some() || usage.completion_tokens.is_some() {
-									let total = sum_usage_tokens(&[
-										usage.prompt_tokens.unwrap_or(0),
-										usage.completion_tokens.unwrap_or(0),
-									]);
-									usage.total_tokens = Some(total);
+										let total = sum_usage_tokens(
+											"total_tokens",
+											&[usage.prompt_tokens.unwrap_or(0), usage.completion_tokens.unwrap_or(0)],
+											&mut None,
+										);
+										usage.total_tokens = Some(total);
 									}
 									usage
 								})
@@ -494,15 +498,22 @@ impl AnthropicStreamer {
 ///
 /// Mirrors `AnthropicAdapter::into_usage()` for the non-streaming path.
 fn merge_usage_snapshot(captured: &mut Option<Usage>, usage_value: Value) {
+	if usage_value.is_null() {
+		return;
+	}
+	let raw_usage = usage_value.clone();
+	let mut parse_error: Option<UsageParseError> = None;
+
 	// -- Capture the eventual input/output tokens
-	let input_tokens = usage_tokens(&usage_value, "input_tokens");
-	let output_tokens = usage_tokens(&usage_value, "output_tokens");
+	let input_tokens = usage_tokens(&usage_value, "input_tokens", &mut parse_error);
+	let output_tokens = usage_tokens(&usage_value, "output_tokens", &mut parse_error);
 
 	// -- Capture the thinking share of `output_tokens` (`output_tokens_details.thinking_tokens`),
 	// mapped to `completion_tokens_details.reasoning_tokens` like `AnthropicAdapter::into_usage()`.
 	let thinking_tokens = usage_value
 		.get("output_tokens_details")
-		.and_then(|details| usage_tokens(details, "thinking_tokens"))
+		.filter(|details| details.is_object())
+		.and_then(|details| usage_tokens(details, "thinking_tokens", &mut parse_error))
 		.filter(|&tokens| tokens > 0);
 
 	// -- Capture cache tokens.
@@ -510,23 +521,48 @@ fn merge_usage_snapshot(captured: &mut Option<Usage>, usage_value: Value) {
 	// some gateways (e.g. Alibaba DashScope / Qwen) report them only in `message_delta`.
 	// NOTE: Anthropic's input_tokens does NOT include cached tokens, so we must add them.
 	// See also: AnthropicAdapter::into_usage() for non-streaming equivalent.
-	let cache_creation = usage_tokens(&usage_value, "cache_creation_input_tokens").unwrap_or(0);
-	let cache_read = usage_tokens(&usage_value, "cache_read_input_tokens").unwrap_or(0);
+	let cache_creation = usage_tokens(&usage_value, "cache_creation_input_tokens", &mut parse_error).unwrap_or(0);
+	let cache_read = usage_tokens(&usage_value, "cache_read_input_tokens", &mut parse_error).unwrap_or(0);
 
 	// Parse cache_creation breakdown if present (TTL-specific breakdown)
-	let cache_creation_details = usage_value.get("cache_creation").and_then(parse_cache_creation_details);
+	let cache_creation_details = usage_value
+		.get("cache_creation")
+		.and_then(|cache_creation| parse_cache_creation_details(cache_creation, &mut parse_error));
 
 	let has_cache = cache_creation > 0 || cache_read > 0 || cache_creation_details.is_some();
 
 	// Nothing to capture from this snapshot, leave `usage` as-is (possibly None).
-	if input_tokens.is_none() && output_tokens.is_none() && thinking_tokens.is_none() && !has_cache {
+	if input_tokens.is_none()
+		&& output_tokens.is_none()
+		&& thinking_tokens.is_none()
+		&& !has_cache
+		&& parse_error.is_none()
+	{
 		return;
 	}
 
 	let usage = captured.get_or_insert(Usage::default());
+	if usage.error.is_none()
+		&& let Some(error) = usage_error(raw_usage.clone(), parse_error)
+	{
+		usage.error = Some(error);
+	}
 
 	if let Some(input_tokens) = input_tokens {
-		usage.prompt_tokens = Some(sum_usage_tokens(&[input_tokens, cache_creation, cache_read]));
+		let mut sum_error = None;
+		usage.prompt_tokens = Some(sum_usage_tokens(
+			"prompt_tokens",
+			&[input_tokens, cache_creation, cache_read],
+			&mut sum_error,
+		));
+		if let Some(error) = sum_error
+			&& usage.error.is_none()
+		{
+			usage.error = Some(crate::chat::UsageError {
+				raw_usage: Box::new(raw_usage.clone()),
+				error,
+			});
+		}
 	}
 	// NOTE: Cache tokens without `input_tokens` (gateway shape) are deliberately NOT added
 	// to `prompt_tokens`, since gateway token accounting is provider-specific.
@@ -542,6 +578,23 @@ fn merge_usage_snapshot(captured: &mut Option<Usage>, usage_value: Value) {
 			reasoning_tokens: Some(reasoning_tokens),
 			audio_tokens: None,
 		});
+	}
+
+	if let (Some(prompt_tokens), Some(completion_tokens)) = (usage.prompt_tokens, usage.completion_tokens) {
+		let mut sum_error = None;
+		usage.total_tokens = Some(sum_usage_tokens(
+			"total_tokens",
+			&[prompt_tokens, completion_tokens],
+			&mut sum_error,
+		));
+		if let Some(error) = sum_error
+			&& usage.error.is_none()
+		{
+			usage.error = Some(crate::chat::UsageError {
+				raw_usage: Box::new(raw_usage.clone()),
+				error,
+			});
+		}
 	}
 
 	if has_cache {
@@ -637,7 +690,10 @@ mod tests {
 	fn stream_usage_out_of_range_clamps_to_i32_max() {
 		// -- A single count above i32::MAX clamps instead of truncating.
 		let mut usage: Option<Usage> = None;
-		merge_usage_snapshot(&mut usage, json!({"input_tokens": 1, "output_tokens": i64::from(i32::MAX) + 1}));
+		merge_usage_snapshot(
+			&mut usage,
+			json!({"input_tokens": 1, "output_tokens": i64::from(i32::MAX) + 1}),
+		);
 		let Some(usage) = usage else {
 			panic!("usage expected");
 		};
@@ -653,5 +709,55 @@ mod tests {
 			panic!("usage expected");
 		};
 		assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+	}
+
+	#[test]
+	fn stream_usage_malformed_count_is_reported_not_fatal() {
+		let mut usage: Option<Usage> = None;
+		merge_usage_snapshot(&mut usage, json!({"input_tokens": 25, "output_tokens": "oops"}));
+		let usage = usage.expect("usage");
+		assert_eq!(usage.prompt_tokens, Some(25));
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::InvalidTokenCount {
+				field: "output_tokens".to_string()
+			}
+		);
+		assert_eq!(error.raw_usage["output_tokens"], "oops");
+	}
+
+	#[test]
+	fn stream_usage_clipped_total_is_reported() {
+		let mut usage: Option<Usage> = None;
+		merge_usage_snapshot(
+			&mut usage,
+			json!({"input_tokens": i32::MAX - 2, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 2, "output_tokens": 5}),
+		);
+		let usage = usage.expect("usage");
+		assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+		// The prompt sum is clipped first, and that first problem is the one reported.
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::ClippedTokenTotal {
+				field: "prompt_tokens".to_string()
+			}
+		);
+	}
+
+	#[test]
+	fn stream_usage_later_snapshot_keeps_first_error() {
+		let mut usage: Option<Usage> = None;
+		merge_usage_snapshot(&mut usage, json!({"input_tokens": "bad", "output_tokens": 1}));
+		merge_usage_snapshot(&mut usage, json!({"input_tokens": 10, "output_tokens": 5}));
+		let usage = usage.expect("usage");
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::InvalidTokenCount {
+				field: "input_tokens".to_string()
+			}
+		);
 	}
 }

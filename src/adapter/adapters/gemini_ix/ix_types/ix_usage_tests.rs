@@ -183,6 +183,67 @@ fn test_gemini_ix_usage_thought_only_output_ok() -> Result<()> {
 	Ok(())
 }
 
+// region:    --- Diagnostics
+
+#[test]
+fn test_gemini_ix_usage_malformed_count_is_reported_not_fatal() -> Result<()> {
+	let body = json!({
+		"total_input_tokens": 10,
+		"total_output_tokens": "a few",
+		"total_tokens": 14
+	});
+	let ix_usage: IxUsage = serde_json::from_value(body)?;
+	let usage = Usage::from(ix_usage);
+	assert_eq!(usage.prompt_tokens, Some(10));
+	assert_eq!(usage.completion_tokens, None);
+	assert_eq!(usage.total_tokens, Some(14));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "total_output_tokens".to_string()
+		}
+	);
+	assert_eq!(error.raw_usage["total_output_tokens"], "a few");
+	Ok(())
+}
+
+#[test]
+fn test_gemini_ix_usage_clipped_sum_is_reported() -> Result<()> {
+	let body = json!({
+		"total_input_tokens": 10,
+		"total_output_tokens": i32::MAX,
+		"total_thought_tokens": 5
+	});
+	let ix_usage: IxUsage = serde_json::from_value(body)?;
+	let usage = Usage::from(ix_usage);
+	assert_eq!(usage.completion_tokens, Some(i32::MAX));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::ClippedTokenTotal {
+			field: "completion_tokens".to_string()
+		}
+	);
+	assert_eq!(error.raw_usage["total_thought_tokens"], 5);
+	Ok(())
+}
+
+#[test]
+fn test_gemini_ix_usage_non_object_payload_is_reported() -> Result<()> {
+	let ix_usage: IxUsage = serde_json::from_value(json!("oops"))?;
+	let usage = Usage::from(ix_usage);
+	assert!(usage.prompt_tokens.is_none());
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert!(matches!(
+		error.error,
+		crate::chat::UsageParseError::InvalidUsagePayload { .. }
+	));
+	Ok(())
+}
+
+// endregion: --- Diagnostics
+
 // region:    --- Test Support
 
 fn support_usage(body: Value) -> Result<Usage> {

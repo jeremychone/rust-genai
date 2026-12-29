@@ -1,8 +1,8 @@
 use crate::adapter::adapters::support::{
-	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_tokens,
+	StreamerCapturedData, StreamerOptions, new_frame_tap, sum_usage_tokens, usage_error, usage_tokens,
 };
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent};
-use crate::chat::{ChatOptionsSet, PromptTokensDetails, StopReason, ToolCall, Usage};
+use crate::chat::{ChatOptionsSet, PromptTokensDetails, StopReason, ToolCall, Usage, UsageParseError};
 use crate::error::BoxError;
 use crate::webc::WebStream;
 use crate::{Error, ModelIden, Result};
@@ -149,14 +149,17 @@ impl<S> OllamaStreamer<S> {
 			self.captured_data.stop_reason = data.x_take::<String>("done_reason").ok();
 
 			if self.options.capture_usage {
-				let prompt_tokens = usage_tokens(&data, "prompt_eval_count");
+				let raw_usage = crate::adapter::adapters::ollama::OllamaAdapter::usage_payload(&data);
+				let mut parse_error: Option<UsageParseError> = None;
+				let prompt_tokens = usage_tokens(&data, "prompt_eval_count", &mut parse_error);
 				// `prompt_eval_cached_count` is the subset of the prompt tokens read
 				// from the KV cache; `prompt_eval_count` is the full input count.
 				// Ref: https://docs.ollama.com/api/usage
-				let cached_tokens = usage_tokens(&data, "prompt_eval_cached_count").filter(|v| *v > 0);
-				let completion_tokens = usage_tokens(&data, "eval_count");
+				let cached_tokens =
+					usage_tokens(&data, "prompt_eval_cached_count", &mut parse_error).filter(|v| *v > 0);
+				let completion_tokens = usage_tokens(&data, "eval_count", &mut parse_error);
 				let total_tokens = match (prompt_tokens, completion_tokens) {
-					(Some(p), Some(c)) => Some(sum_usage_tokens(&[p, c])),
+					(Some(p), Some(c)) => Some(sum_usage_tokens("total_tokens", &[p, c], &mut parse_error)),
 					_ => None,
 				};
 
@@ -168,6 +171,7 @@ impl<S> OllamaStreamer<S> {
 					}),
 					completion_tokens,
 					total_tokens,
+					error: usage_error(raw_usage, parse_error),
 					..Default::default()
 				});
 			}

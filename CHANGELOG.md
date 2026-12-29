@@ -2,6 +2,9 @@
 
 ## WIP - v0.8.0-alpha.3
 
+- `+` **chat** - `Usage::error: Option<UsageError>` reports non-fatal usage parsing problems (`raw_usage` plus a `UsageParseError`: invalid or clipped token counts, malformed payload shape) across adapters, including at stream end, instead of dropping the whole usage object or logging it at error level. Responses and streams are unchanged when usage is valid or absent, and `None` is omitted when serializing. (PR #454)
+
+- `!` **chat** - `Usage` has a new public field `error: Option<UsageError>`; downstream `Usage` struct literals need to add `error: None` or `..Default::default()`.
 - `!` deepseek - set default_max_tokens: 364000 (was unset before). If unset, capped at ~64k
 
 - `-` **openai** - With `normalize_reasoning_content`, an unclosed `<think>` block (e.g. `max_tokens` reached inside the thought) is now returned as reasoning instead of leaking into the answer text, and every `<think>...</think>` block is extracted instead of only the first.

@@ -76,3 +76,18 @@ fn test_cohere_single_message_has_no_chat_history() -> Result<()> {
 
 	Ok(())
 }
+
+#[test]
+fn test_cohere_usage_malformed_count_is_reported() -> Result<()> {
+	let usage = CohereAdapter::into_usage(json!({"input_tokens": 20, "output_tokens": "x"}));
+	assert_eq!(usage.prompt_tokens, Some(20));
+	assert_eq!(usage.completion_tokens, None);
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "output_tokens".to_string()
+		}
+	);
+	Ok(())
+}

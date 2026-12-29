@@ -96,20 +96,11 @@ impl futures::Stream for CohereStreamer {
 									self.captured_data.stop_reason = cohere_message.finish_reason;
 
 									// -- Capture usage
+									// `into_usage` normalizes the token counts and records any
+									// non-fatal parsing problem in `Usage::error`.
 									let meta = cohere_message.response.and_then(|r| r.meta);
 									let captured_usage = if self.options.capture_usage {
-										meta.and_then(|mut v| v.x_take("tokens").ok())
-											.map(CohereAdapter::into_usage)
-											.map(|mut usage| {
-												// Compute the total if any of input/output are not null
-												if usage.prompt_tokens.is_some() || usage.completion_tokens.is_some() {
-													usage.total_tokens = Some(
-														usage.prompt_tokens.unwrap_or(0)
-															+ usage.completion_tokens.unwrap_or(0),
-													);
-												}
-												usage
-											})
+										meta.and_then(|mut v| v.x_take("tokens").ok()).map(CohereAdapter::into_usage)
 									} else {
 										None
 									};

@@ -1056,3 +1056,77 @@ fn test_gemini_major_version_detection() {
 }
 
 // endregion: --- Server-side tool parts (tool combination)
+
+// region:    --- usage diagnostics
+
+#[test]
+fn test_gemini_usage_malformed_count_is_reported_not_fatal() {
+	let usage = GeminiAdapter::into_usage(json!({
+		"promptTokenCount": 10,
+		"candidatesTokenCount": "a few",
+		"totalTokenCount": 14
+	}));
+
+	assert_eq!(usage.prompt_tokens, Some(10));
+	assert_eq!(usage.completion_tokens, None);
+	assert_eq!(usage.total_tokens, Some(14));
+	let error = usage.error.as_ref().expect("usage error expected");
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "candidatesTokenCount".to_string()
+		}
+	);
+	assert_eq!(error.raw_usage["candidatesTokenCount"], "a few");
+}
+
+#[test]
+fn test_gemini_usage_clipped_sum_is_reported() {
+	let usage = GeminiAdapter::into_usage(json!({
+		"promptTokenCount": 10,
+		"candidatesTokenCount": i32::MAX,
+		"thoughtsTokenCount": 5
+	}));
+
+	assert_eq!(usage.completion_tokens, Some(i32::MAX));
+	let error = usage.error.as_ref().expect("usage error expected");
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::ClippedTokenTotal {
+			field: "completion_tokens".to_string()
+		}
+	);
+}
+
+#[test]
+fn test_gemini_stream_frame_with_malformed_usage_is_not_fatal() {
+	let response = GeminiAdapter::body_to_gemini_chat_response(
+		&ModelIden::new(AdapterKind::Gemini, "gemini-3.5-flash"),
+		json!({
+			"candidates": [{"content": {"parts": [{"text": "hi"}]}}],
+			"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": "oops", "totalTokenCount": 14}
+		}),
+	)
+	.expect("malformed usage must not fail the response");
+	assert_eq!(response.usage.prompt_tokens, Some(10));
+	assert_eq!(response.usage.total_tokens, Some(14));
+	let error = response.usage.error.as_ref().expect("usage error expected");
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "candidatesTokenCount".to_string()
+		}
+	);
+}
+
+#[test]
+fn test_gemini_usage_valid_payload_has_no_error() {
+	let usage = GeminiAdapter::into_usage(json!({
+		"promptTokenCount": 10,
+		"candidatesTokenCount": 4,
+		"totalTokenCount": 14
+	}));
+	assert!(usage.error.is_none());
+}
+
+// endregion: --- usage diagnostics

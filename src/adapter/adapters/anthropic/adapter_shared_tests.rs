@@ -757,7 +757,7 @@ fn test_anthropic_parse_cache_creation_details_with_both_ttls() {
 		"ephemeral_5m_input_tokens": 456,
 		"ephemeral_1h_input_tokens": 100
 	});
-	let result = parse_cache_creation_details(&cache_creation);
+	let result = parse_cache_creation_details(&cache_creation, &mut None);
 	assert!(result.is_some());
 	let details = result.unwrap();
 	assert_eq!(details.ephemeral_5m_tokens, Some(456));
@@ -769,7 +769,7 @@ fn test_anthropic_parse_cache_creation_details_with_5m_only() {
 	let cache_creation = json!({
 		"ephemeral_5m_input_tokens": 456
 	});
-	let result = parse_cache_creation_details(&cache_creation);
+	let result = parse_cache_creation_details(&cache_creation, &mut None);
 	assert!(result.is_some());
 	let details = result.unwrap();
 	assert_eq!(details.ephemeral_5m_tokens, Some(456));
@@ -781,7 +781,7 @@ fn test_anthropic_parse_cache_creation_details_with_1h_only() {
 	let cache_creation = json!({
 		"ephemeral_1h_input_tokens": 100
 	});
-	let result = parse_cache_creation_details(&cache_creation);
+	let result = parse_cache_creation_details(&cache_creation, &mut None);
 	assert!(result.is_some());
 	let details = result.unwrap();
 	assert_eq!(details.ephemeral_5m_tokens, None);
@@ -791,7 +791,7 @@ fn test_anthropic_parse_cache_creation_details_with_1h_only() {
 #[test]
 fn test_anthropic_parse_cache_creation_details_empty() {
 	let cache_creation = json!({});
-	let result = parse_cache_creation_details(&cache_creation);
+	let result = parse_cache_creation_details(&cache_creation, &mut None);
 	assert!(result.is_none());
 }
 
@@ -1334,6 +1334,88 @@ fn test_non_stream_usage_non_integer_counts_read_as_absent() -> Result<()> {
 	assert_eq!(usage.completion_tokens, Some(0));
 	assert_eq!(usage.total_tokens, Some(0));
 	assert!(usage.prompt_tokens_details.is_none());
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_malformed_counts_are_reported_not_fatal() -> Result<()> {
+	// A malformed count is dropped and reported; the valid counts and the answer survive.
+	let usage = usage_response(json!({
+		"input_tokens": 12,
+		"output_tokens": "many",
+		"cache_creation_input_tokens": "nope"
+	}))?
+	.usage;
+	assert_eq!(
+		usage.completion_tokens,
+		Some(0),
+		"the malformed output count reads as absent"
+	);
+	assert_eq!(usage.prompt_tokens, Some(12));
+	// Fields are read in a fixed order; the first problem is the one reported.
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "cache_creation_input_tokens".to_string()
+		}
+	);
+	assert_eq!(error.raw_usage["output_tokens"], "many");
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_clipped_counts_are_reported() -> Result<()> {
+	let too_big = i64::from(i32::MAX) + 1;
+	let usage = usage_response(json!({"input_tokens": too_big, "output_tokens": 1}))?.usage;
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::ClippedTokenCount {
+			field: "input_tokens".to_string()
+		}
+	);
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_clipped_total_is_reported() -> Result<()> {
+	let usage = usage_response(json!({
+		"input_tokens": i32::MAX - 2,
+		"cache_read_input_tokens": 4
+	}))?
+	.usage;
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::ClippedTokenTotal {
+			field: "prompt_tokens".to_string()
+		}
+	);
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_valid_payload_has_no_error() -> Result<()> {
+	let usage = usage_response(json!({"input_tokens": 10, "output_tokens": 3}))?.usage;
+	assert_eq!(usage.prompt_tokens, Some(10));
+	assert_eq!(usage.total_tokens, Some(13));
+	assert!(usage.error.is_none());
+	Ok(())
+}
+
+#[test]
+fn test_non_stream_usage_non_object_payload_is_reported() -> Result<()> {
+	let usage = usage_response(json!("oops"))?.usage;
+	assert!(usage.prompt_tokens.is_none());
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert!(matches!(
+		error.error,
+		crate::chat::UsageParseError::InvalidUsagePayload { .. }
+	));
+	assert_eq!(error.raw_usage.as_ref(), &json!("oops"));
 	Ok(())
 }
 

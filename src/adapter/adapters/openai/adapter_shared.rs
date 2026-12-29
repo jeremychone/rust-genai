@@ -6,19 +6,46 @@ use super::cache_policy::{
 };
 use super::schema::{OpenAiResponseFormatPlan, response_format_plan, tool_parameters_schema};
 use crate::adapter::adapters::openai::OpenAIAdapter;
-use crate::adapter::adapters::support::{get_api_key, is_reasoning_detail};
+use crate::adapter::adapters::support::{
+	ensure_usage_object, get_api_key, is_reasoning_detail, usage_error, usage_tokens,
+};
 use crate::adapter::{AdapterDispatcher, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
-	BinarySource, CacheControl, ChatOptionsSet, ChatRequest, ChatRole, ContentPart, ReasoningEffort, ToolChoice, Usage,
+	BinarySource, CacheControl, CacheCreationDetails, ChatOptionsSet, ChatRequest, ChatRole, CompletionTokensDetails,
+	ContentPart, PromptTokensDetails, ReasoningEffort, ToolChoice, Usage, UsageParseError,
 };
 use crate::resolver::{AuthData, Endpoint};
 use crate::webc::WebClient;
 use crate::{Error, Headers, Result};
 use crate::{ModelIden, ServiceTarget};
 use serde_json::{Value, json};
-use tracing::error;
 use tracing::warn;
 use value_ext::JsonValueExt;
+
+/// Zero counts are reported as `None` (OpenAI's convention for non-applicable counters).
+fn nonzero(count: Option<i32>) -> Option<i32> {
+	count.filter(|count| *count != 0)
+}
+
+/// Returns the details object at `usage[key]`, if present and an object.
+///
+/// A present, non-object value is recorded as a usage parsing problem instead of failing.
+fn details_object<'a>(usage: &'a Value, key: &str, parse_error: &mut Option<UsageParseError>) -> Option<&'a Value> {
+	let value = usage.get(key)?;
+	if value.is_null() {
+		return None;
+	}
+	if value.is_object() {
+		return Some(value);
+	}
+	crate::adapter::adapters::support::record_usage_error(
+		parse_error,
+		UsageParseError::InvalidUsagePayload {
+			message: format!("usage field `{key}` is not an object"),
+		},
+	);
+	None
+}
 
 /// Reasoning models answer `temperature`, `top_p` (and, on Chat Completions, `stop`) with an HTTP 400.
 ///
@@ -327,18 +354,93 @@ impl OpenAIAdapter {
 	}
 
 	/// Note: Needs to be called from super::streamer as well
+	///
+	/// Parses the usage payload field by field so a malformed count never discards the other,
+	/// usable counts (or the response). Any problem is reported in [`Usage::error`] alongside
+	/// the provider's raw usage payload.
 	pub(super) fn into_usage(adapter: AdapterKind, usage_value: Value) -> Usage {
+		let raw_usage = usage_value.clone();
+		let mut parse_error: Option<UsageParseError> = None;
 		if usage_value.is_null() {
+			// Absent usage is not a parsing problem.
 			return Usage::default();
 		}
+		if !ensure_usage_object(&usage_value, &mut parse_error) {
+			return Usage {
+				error: usage_error(raw_usage, parse_error),
+				..Default::default()
+			};
+		}
 
-		// NOTE: here we make sure we do not fail since we do not want to break a response because usage parsing fail
-		let usage = serde_json::from_value(usage_value).map_err(|err| {
-			error!("Fail to deserialize usage. Cause: {err}");
-			err
-		});
-		let mut usage: Usage = usage.unwrap_or_default();
-		// Will set details to None if no values
+		// A count that is present and not a non-negative integer is reported in `parse_error`
+		// (and reads as absent) instead of discarding the whole usage object.
+		let prompt_tokens = nonzero(usage_tokens(&usage_value, "prompt_tokens", &mut parse_error));
+		let completion_tokens = nonzero(usage_tokens(&usage_value, "completion_tokens", &mut parse_error));
+		let total_tokens = nonzero(usage_tokens(&usage_value, "total_tokens", &mut parse_error));
+
+		let prompt_tokens_details =
+			details_object(&usage_value, "prompt_tokens_details", &mut parse_error).map(|details| {
+				let cache_creation_tokens = nonzero(usage_tokens(details, "cache_creation_tokens", &mut parse_error))
+					.or_else(|| nonzero(usage_tokens(details, "cache_write_tokens", &mut parse_error)));
+				let cached_tokens = nonzero(usage_tokens(details, "cached_tokens", &mut parse_error));
+				let audio_tokens = nonzero(usage_tokens(details, "audio_tokens", &mut parse_error));
+				// `cache_creation_details` is a nested usage sub-object: a malformed entry is
+				// reported and ignored, never failing the rest of the usage.
+				let cache_creation_details = match details.get("cache_creation_details") {
+					None | Some(Value::Null) => None,
+					Some(ttl) if ttl.is_object() => {
+						let ephemeral_5m_tokens = nonzero(usage_tokens(ttl, "ephemeral_5m_tokens", &mut parse_error));
+						let ephemeral_1h_tokens = nonzero(usage_tokens(ttl, "ephemeral_1h_tokens", &mut parse_error));
+						(ephemeral_5m_tokens.is_some() || ephemeral_1h_tokens.is_some()).then_some(
+							CacheCreationDetails {
+								ephemeral_5m_tokens,
+								ephemeral_1h_tokens,
+							},
+						)
+					}
+					Some(_) => {
+						crate::adapter::adapters::support::record_usage_error(
+							&mut parse_error,
+							UsageParseError::InvalidUsagePayload {
+								message: "usage field `prompt_tokens_details.cache_creation_details` is not an object"
+									.to_string(),
+							},
+						);
+						None
+					}
+				};
+				PromptTokensDetails {
+					cache_creation_tokens,
+					cache_creation_details,
+					cached_tokens,
+					audio_tokens,
+				}
+			});
+
+		let completion_tokens_details = details_object(&usage_value, "completion_tokens_details", &mut parse_error)
+			.map(|details| CompletionTokensDetails {
+				accepted_prediction_tokens: nonzero(usage_tokens(
+					details,
+					"accepted_prediction_tokens",
+					&mut parse_error,
+				)),
+				rejected_prediction_tokens: nonzero(usage_tokens(
+					details,
+					"rejected_prediction_tokens",
+					&mut parse_error,
+				)),
+				reasoning_tokens: nonzero(usage_tokens(details, "reasoning_tokens", &mut parse_error)),
+				audio_tokens: nonzero(usage_tokens(details, "audio_tokens", &mut parse_error)),
+			});
+
+		let mut usage = Usage {
+			prompt_tokens,
+			prompt_tokens_details,
+			completion_tokens,
+			completion_tokens_details,
+			total_tokens,
+			error: None,
+		};
 		usage.compact_details();
 
 		// Unfortunately, xAI grok-3 does not compute reasoning tokens correctly.
@@ -354,6 +456,7 @@ impl OpenAIAdapter {
 			usage.completion_tokens = Some(completion_tokens + reasoning_tokens)
 		}
 
+		usage.error = usage_error(raw_usage, parse_error);
 		usage
 	}
 

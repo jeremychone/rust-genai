@@ -133,6 +133,86 @@ fn test_null_usage_is_treated_as_absent_usage() -> Result<()> {
 	Ok(())
 }
 
+#[test]
+fn test_openai_usage_malformed_count_keeps_valid_counts() -> Result<()> {
+	let usage = OpenAIAdapter::into_usage(
+		AdapterKind::OpenAI,
+		json!({"prompt_tokens": 10, "completion_tokens": "lots", "total_tokens": 12}),
+	);
+
+	assert_eq!(usage.prompt_tokens, Some(10));
+	assert_eq!(usage.completion_tokens, None);
+	assert_eq!(usage.total_tokens, Some(12));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::InvalidTokenCount {
+			field: "completion_tokens".to_string()
+		}
+	);
+	assert_eq!(error.raw_usage["completion_tokens"], "lots");
+	// The diagnostic carries only the usage payload, not the rest of the response.
+	assert!(error.raw_usage.get("choices").is_none());
+	Ok(())
+}
+
+#[test]
+fn test_openai_usage_valid_payload_has_no_error() -> Result<()> {
+	let usage = OpenAIAdapter::into_usage(
+		AdapterKind::OpenAI,
+		json!({
+			"prompt_tokens": 11,
+			"completion_tokens": 3,
+			"total_tokens": 14,
+			"prompt_tokens_details": {"cached_tokens": 0}
+		}),
+	);
+
+	assert_eq!(usage.prompt_tokens, Some(11));
+	assert_eq!(usage.completion_tokens, Some(3));
+	assert_eq!(usage.total_tokens, Some(14));
+	assert!(
+		usage.prompt_tokens_details.is_none(),
+		"zero details are still compacted away"
+	);
+	assert!(usage.error.is_none());
+	Ok(())
+}
+
+#[test]
+fn test_openai_usage_clipped_count_is_reported() -> Result<()> {
+	let too_big = i64::from(i32::MAX) + 1;
+	let usage = OpenAIAdapter::into_usage(
+		AdapterKind::OpenAI,
+		json!({"prompt_tokens": too_big, "completion_tokens": 2}),
+	);
+
+	assert_eq!(usage.prompt_tokens, Some(i32::MAX));
+	assert_eq!(usage.completion_tokens, Some(2));
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert_eq!(
+		error.error,
+		crate::chat::UsageParseError::ClippedTokenCount {
+			field: "prompt_tokens".to_string()
+		}
+	);
+	Ok(())
+}
+
+#[test]
+fn test_openai_usage_non_object_payload_is_reported() -> Result<()> {
+	let usage = OpenAIAdapter::into_usage(AdapterKind::OpenAI, json!([1, 2, 3]));
+
+	assert!(usage.prompt_tokens.is_none());
+	let error = usage.error.as_ref().ok_or("usage error expected")?;
+	assert!(matches!(
+		error.error,
+		crate::chat::UsageParseError::InvalidUsagePayload { .. }
+	));
+	assert_eq!(error.raw_usage.as_ref(), &json!([1, 2, 3]));
+	Ok(())
+}
+
 /// When an assistant message carries reasoning_content, it must appear
 /// in the serialized JSON so providers that require it (Kimi, DeepSeek)
 /// don't reject the request.

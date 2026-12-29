@@ -5,9 +5,10 @@
 //! `additionalModelRequestFields` via [`BedrockPublisher`].
 
 use crate::adapter::adapters::anthropic::{AnthropicAdapter, AnthropicModel, insert_anthropic_reasoning};
+use crate::adapter::adapters::support::{ensure_usage_object, sum_usage_tokens, usage_error, usage_tokens};
 use crate::chat::{
 	Binary, BinarySource, ChatOptionsSet, ChatRequest, ChatResponse, ChatRole, ContentPart, MessageContent,
-	ReasoningEffort, StopReason, Tool, ToolCall, ToolChoice, ToolName, Usage,
+	ReasoningEffort, StopReason, Tool, ToolCall, ToolChoice, ToolName, Usage, UsageParseError,
 };
 use crate::webc::WebResponse;
 use crate::{Error, ModelIden, Result};
@@ -252,23 +253,37 @@ pub(super) fn normalize_stop_reason(converse_reason: &str) -> &str {
 	converse_reason
 }
 
-pub(super) fn parse_usage(mut usage_value: Value) -> Usage {
-	let input_tokens: i32 = usage_value.x_take("inputTokens").ok().unwrap_or(0);
-	let output_tokens: i32 = usage_value.x_take("outputTokens").ok().unwrap_or(0);
-	let total_tokens: i32 = usage_value
-		.x_take("totalTokens")
-		.ok()
-		.unwrap_or_else(|| input_tokens.saturating_add(output_tokens));
+pub(super) fn parse_usage(usage_value: Value) -> Usage {
+	if usage_value.is_null() {
+		return Usage::default();
+	}
+	let raw_usage = usage_value.clone();
+	let mut parse_error: Option<UsageParseError> = None;
+	if !ensure_usage_object(&usage_value, &mut parse_error) {
+		return Usage {
+			error: usage_error(raw_usage, parse_error),
+			..Default::default()
+		};
+	}
+
+	let input_tokens = usage_tokens(&usage_value, "inputTokens", &mut parse_error).unwrap_or(0);
+	let output_tokens = usage_tokens(&usage_value, "outputTokens", &mut parse_error).unwrap_or(0);
+	let total_tokens = match usage_tokens(&usage_value, "totalTokens", &mut parse_error) {
+		Some(total) => total,
+		None => sum_usage_tokens("total_tokens", &[input_tokens, output_tokens], &mut parse_error),
+	};
 
 	// Bedrock reports cache stats under cacheReadInputTokens / cacheWriteInputTokens when supported.
-	let cache_read: Option<i32> = usage_value.x_take("cacheReadInputTokens").ok();
-	let cache_write: Option<i32> = usage_value.x_take("cacheWriteInputTokens").ok();
+	let cache_read = usage_tokens(&usage_value, "cacheReadInputTokens", &mut parse_error);
+	let cache_write = usage_tokens(&usage_value, "cacheWriteInputTokens", &mut parse_error);
 
 	// Converse reports `inputTokens` net of the cache tokens, and `totalTokens` includes them. As for the
 	// Anthropic adapter, `prompt_tokens` is the whole prompt: input + cache read + cache write.
-	let prompt_tokens = input_tokens
-		.saturating_add(cache_read.unwrap_or(0))
-		.saturating_add(cache_write.unwrap_or(0));
+	let prompt_tokens = sum_usage_tokens(
+		"prompt_tokens",
+		&[input_tokens, cache_read.unwrap_or(0), cache_write.unwrap_or(0)],
+		&mut parse_error,
+	);
 
 	let prompt_tokens_details = if cache_read.is_some() || cache_write.is_some() {
 		Some(crate::chat::PromptTokensDetails {
@@ -287,6 +302,8 @@ pub(super) fn parse_usage(mut usage_value: Value) -> Usage {
 		completion_tokens: Some(output_tokens),
 		completion_tokens_details: None,
 		total_tokens: Some(total_tokens),
+
+		error: usage_error(raw_usage, parse_error),
 	}
 }
 
@@ -751,6 +768,20 @@ mod tests {
 		assert_eq!(usage.prompt_tokens, Some(10));
 		assert_eq!(usage.total_tokens, Some(15));
 		assert!(usage.prompt_tokens_details.is_none());
+	}
+
+	#[test]
+	fn parse_usage_malformed_count_is_reported_not_fatal() {
+		let usage = parse_usage(serde_json::json!({"inputTokens": 10, "outputTokens": "oops", "totalTokens": 15}));
+		assert_eq!(usage.prompt_tokens, Some(10));
+		assert_eq!(usage.total_tokens, Some(15));
+		let error = usage.error.as_ref().expect("usage error expected");
+		assert_eq!(
+			error.error,
+			crate::chat::UsageParseError::InvalidTokenCount {
+				field: "outputTokens".to_string()
+			}
+		);
 	}
 
 	fn payload_for(model: &str, chat_req: ChatRequest, options: &ChatOptions) -> Result<Value> {

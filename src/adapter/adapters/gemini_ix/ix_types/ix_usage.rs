@@ -1,4 +1,7 @@
-use crate::chat::{CompletionTokensDetails, PromptTokensDetails, Usage};
+use crate::adapter::adapters::support::{
+	ensure_usage_object, record_usage_error, sum_usage_tokens, usage_error, usage_tokens,
+};
+use crate::chat::{CompletionTokensDetails, PromptTokensDetails, Usage, UsageError, UsageParseError};
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
@@ -7,6 +10,7 @@ use serde_with::skip_serializing_none;
 /// DOC: <https://ai.google.dev/api/interactions#Resource:Interaction> (`usage`)
 #[skip_serializing_none]
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "serde_json::Value")]
 pub struct IxUsage {
 	pub total_input_tokens: Option<i32>,
 
@@ -31,6 +35,66 @@ pub struct IxUsage {
 	pub tool_use_tokens_by_modality: Vec<IxModalityTokens>,
 
 	pub total_tokens: Option<i32>,
+
+	/// Usage parsing problem kept alongside the usable counts, if any.
+	#[serde(skip)]
+	pub error: Option<UsageError>,
+	/// The provider's usage payload, kept to report normalization problems found later.
+	#[serde(skip)]
+	pub raw_usage: Option<serde_json::Value>,
+}
+
+impl From<serde_json::Value> for IxUsage {
+	/// Deserializes usage leniently: a malformed count is dropped and recorded in
+	/// [`IxUsage::error`] instead of failing the whole interaction.
+	fn from(usage_value: serde_json::Value) -> Self {
+		if usage_value.is_null() {
+			return IxUsage::default();
+		}
+		let raw_usage = usage_value.clone();
+		let mut parse_error: Option<UsageParseError> = None;
+		if !ensure_usage_object(&usage_value, &mut parse_error) {
+			return IxUsage {
+				error: usage_error(raw_usage, parse_error),
+				..Default::default()
+			};
+		}
+
+		let modality = |field: &str, parse_error: &mut Option<UsageParseError>| -> Vec<IxModalityTokens> {
+			let Some(value) = usage_value.get(field) else {
+				return Vec::new();
+			};
+			if value.is_null() {
+				return Vec::new();
+			}
+			match serde_json::from_value::<Vec<IxModalityTokens>>(value.clone()) {
+				Ok(entries) => entries,
+				Err(_) => {
+					record_usage_error(
+						parse_error,
+						UsageParseError::InvalidUsagePayload {
+							message: format!("usage field `{field}` is not a list of modality token counts"),
+						},
+					);
+					Vec::new()
+				}
+			}
+		};
+
+		IxUsage {
+			total_input_tokens: usage_tokens(&usage_value, "total_input_tokens", &mut parse_error),
+			input_tokens_by_modality: modality("input_tokens_by_modality", &mut parse_error),
+			total_cached_tokens: usage_tokens(&usage_value, "total_cached_tokens", &mut parse_error),
+			total_output_tokens: usage_tokens(&usage_value, "total_output_tokens", &mut parse_error),
+			output_tokens_by_modality: modality("output_tokens_by_modality", &mut parse_error),
+			total_thought_tokens: usage_tokens(&usage_value, "total_thought_tokens", &mut parse_error),
+			total_tool_use_tokens: usage_tokens(&usage_value, "total_tool_use_tokens", &mut parse_error),
+			tool_use_tokens_by_modality: modality("tool_use_tokens_by_modality", &mut parse_error),
+			total_tokens: usage_tokens(&usage_value, "total_tokens", &mut parse_error),
+			error: usage_error(raw_usage.clone(), parse_error),
+			raw_usage: Some(raw_usage),
+		}
+	}
 }
 
 /// Token count for one modality.
@@ -57,10 +121,15 @@ impl From<IxUsage> for Usage {
 			total_tool_use_tokens,
 			tool_use_tokens_by_modality,
 			total_tokens,
+			error,
+			raw_usage,
 		} = ix_usage;
+		let mut parse_error: Option<UsageParseError> = None;
 
 		let prompt_tokens = match (total_input_tokens, total_tool_use_tokens) {
-			(Some(input), Some(tool_use)) => Some(input + tool_use),
+			(Some(input), Some(tool_use)) => {
+				Some(sum_usage_tokens("prompt_tokens", &[input, tool_use], &mut parse_error))
+			}
 			(None, Some(tool_use)) => Some(tool_use),
 			(input, None) => input,
 		};
@@ -80,7 +149,11 @@ impl From<IxUsage> for Usage {
 
 		// As with `generateContent`, `total_thought_tokens` is NOT included in `total_output_tokens`.
 		let completion_tokens = match (total_output_tokens, reasoning_tokens) {
-			(Some(output), Some(thought)) => Some(output + thought),
+			(Some(output), Some(thought)) => Some(sum_usage_tokens(
+				"completion_tokens",
+				&[output, thought],
+				&mut parse_error,
+			)),
 			(None, Some(thought)) => Some(thought),
 			(output, None) => output,
 		};
@@ -96,7 +169,14 @@ impl From<IxUsage> for Usage {
 		let total_tokens = total_tokens.or_else(|| {
 			prompt_tokens
 				.zip(completion_tokens)
-				.map(|(prompt, completion)| prompt + completion)
+				.map(|(prompt, completion)| sum_usage_tokens("total_tokens", &[prompt, completion], &mut parse_error))
+		});
+
+		let error = error.or_else(|| {
+			parse_error.map(|parse_error| UsageError {
+				raw_usage: Box::new(raw_usage.clone().unwrap_or(serde_json::Value::Null)),
+				error: parse_error,
+			})
 		});
 
 		Usage {
@@ -105,6 +185,7 @@ impl From<IxUsage> for Usage {
 			completion_tokens,
 			completion_tokens_details,
 			total_tokens,
+			error,
 		}
 	}
 }
