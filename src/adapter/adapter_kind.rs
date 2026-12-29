@@ -218,6 +218,10 @@ pub enum AdapterKind {
 	/// Example: `atmorouter::zai/glm-5.4`. Website: <https://atmorouter.dev>.
 	/// Uses `ATMOROUTER_API_KEY`. Embeddings are not supported.
 	AtmoRouter,
+	/// Flatkey: text models of an AI infrastructure platform, through its OpenAI-compatible API,
+	/// selected via the `flatkey::` namespace, e.g. `flatkey::deepseek-v4-1-flash-1214`.
+	/// Website: <https://flatkey.ai>. Uses `FLATKEY_API_KEY`. Embeddings are not supported.
+	Flatkey,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -286,6 +290,7 @@ adapter_kind_str_maps! {
 	Aigrow             => "AIGROW",             "aigrow",              adapters::all_adapters::AigrowAdapter;
 	Scrokroad          => "Scrokroad",          "scrokroad",           adapters::all_adapters::ScrokroadAdapter;
 	AtmoRouter         => "AtmoRouter",         "atmorouter",          adapters::all_adapters::AtmoRouterAdapter;
+	Flatkey            => "Flatkey",            "flatkey",             adapters::all_adapters::FlatkeyAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 
