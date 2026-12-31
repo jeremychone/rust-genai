@@ -948,6 +948,58 @@ fn test_flatkey_dispatch_preserves_model_and_uses_flatkey_endpoint() -> Result<(
 	Ok(())
 }
 
+#[test]
+fn test_bf16_dispatch_preserves_model_and_uses_bf16_endpoint() -> Result<()> {
+	// -- Setup & Fixtures
+	let kind = AdapterKind::from_model("bf16::deepseek/deepseek-v4.1-flash-uncensored")?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "bf16::deepseek/deepseek-v4.1-flash-uncensored"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let request = AdapterDispatcher::to_web_request_data(
+		target.clone(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::Bf16);
+	assert_eq!(kind.as_str(), "Bf16");
+	assert_eq!(kind.as_lower_str(), "bf16");
+	assert_eq!(kind.default_key_env_name(), Some("BF16_API_KEY"));
+	assert!(matches!(
+		AdapterDispatcher::default_auth(kind),
+		AuthData::FromEnv(ref env_name) if env_name == "BF16_API_KEY"
+	));
+	assert_eq!(request.url, "https://api.bf16.ai/v1/chat/completions");
+	assert_eq!(
+		request.payload.x_get::<String>("model")?,
+		"deepseek/deepseek-v4.1-flash-uncensored"
+	);
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+
+	// -- Exec & Check
+	// BF16.ai does not expose an embeddings endpoint.
+	let embed_res =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+	assert!(matches!(
+		embed_res,
+		Err(crate::Error::AdapterNotSupported {
+			adapter_kind: AdapterKind::Bf16,
+			..
+		})
+	));
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]
