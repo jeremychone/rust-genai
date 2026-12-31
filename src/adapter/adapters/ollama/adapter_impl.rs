@@ -3,6 +3,7 @@
 use super::{OllamaRequestParts, OllamaStreamer};
 use crate::Headers;
 use crate::Result;
+use crate::adapter::adapters::support::deep_merge;
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
 	ChatOptionsSet, ChatRequest, ChatResponse, ChatStream, ChatStreamResponse, MessageContent, ReasoningEffort,
@@ -116,6 +117,13 @@ impl Adapter for OllamaAdapter {
 		// for supported models. See https://docs.ollama.com/api/chat#body-think-one-of-0
 		if let Some(reasoning_effort) = chat_options.reasoning_effort() {
 			payload.x_insert("think", Self::into_think_value(reasoning_effort))?;
+		}
+
+		// -- Provider-specific payload extension
+		// Merged last so callers can override previously set fields. Deep, as the options of a
+		// model, such as `num_ctx`, are in the object `options` with those that are set above.
+		if let Some(extra_body) = chat_options.extra_body() {
+			deep_merge(&mut payload, extra_body.clone());
 		}
 
 		// -- Headers
@@ -298,3 +306,11 @@ impl OllamaAdapter {
 }
 
 // endregion: --- Reasoning Mapping
+
+// region:    --- Tests
+
+#[cfg(test)]
+#[path = "adapter_impl_tests.rs"]
+mod tests;
+
+// endregion: --- Tests

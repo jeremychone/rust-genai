@@ -1,7 +1,7 @@
 use crate::Headers;
 use crate::adapter::adapters::ollama::OllamaAdapter;
 use crate::adapter::adapters::ollama::OllamaRequestParts;
-use crate::adapter::adapters::support::get_api_key;
+use crate::adapter::adapters::support::{deep_merge, get_api_key};
 use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{ChatOptionsSet, ChatRequest, ChatResponse, ChatStreamResponse};
 use crate::embed::{EmbedOptionsSet, EmbedRequest, EmbedResponse};
@@ -102,6 +102,13 @@ impl Adapter for OllamaCloudAdapter {
 		// -- Reasoning (`think`), same top-level body param as the local Ollama adapter
 		if let Some(reasoning_effort) = chat_options.reasoning_effort() {
 			payload.x_insert("think", OllamaAdapter::into_think_value(reasoning_effort))?;
+		}
+
+		// -- Provider-specific payload extension
+		// Merged last so callers can override previously set fields. Deep, as the options of a
+		// model, such as `num_ctx`, are in the object `options` with those that are set above.
+		if let Some(extra_body) = chat_options.extra_body() {
+			deep_merge(&mut payload, extra_body.clone());
 		}
 
 		let mut headers = Headers::default();
