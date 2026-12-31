@@ -6,6 +6,8 @@
 
 - `-` **openai** - With `normalize_reasoning_content`, an unclosed `<think>` block (e.g. `max_tokens` reached inside the thought) is now returned as reasoning instead of leaking into the answer text, and every `<think>...</think>` block is extracted instead of only the first.
 
+- `^` **anthropic** - `ReasoningEffort::Zero` sends `output_config.effort: "low"` to the Claude models that can't turn thinking off (Opus 5.5, Fable, Mythos and newer releases), instead of leaving them on their default effort. Applies to Converse on Bedrock too. A debug log says when `Zero` can't be fully honored.
+
 ## 2026-12-11 [v0.8.0-alpha.2](https://github.com/jeremychone/rust-genai/compare/v0.8.0-alpha.1...v0.8.0-alpha.2)
 
 - `+` New Adapters:
