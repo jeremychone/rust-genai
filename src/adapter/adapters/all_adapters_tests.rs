@@ -1000,6 +1000,59 @@ fn test_bf16_dispatch_preserves_model_and_uses_bf16_endpoint() -> Result<()> {
 	Ok(())
 }
 
+#[test]
+fn test_aiapi_network_dispatch_preserves_model_and_uses_aiapi_network_endpoint() -> Result<()> {
+	// -- Setup & Fixtures
+	let kind = AdapterKind::from_model("aiapi_network::deepseek-v4.1-flash")?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "aiapi_network::deepseek-v4.1-flash"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let request = AdapterDispatcher::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::AiapiNetwork);
+	assert_eq!(kind.default_key_env_name(), Some("AI_API_KEY"));
+	assert_eq!(request.url, "https://api.aiapi.network/v1/chat/completions");
+	assert_eq!(request.payload.x_get::<String>("model")?, "deepseek-v4.1-flash");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	Ok(())
+}
+
+#[test]
+fn test_aiapi_network_dispatch_embeddings() -> Result<()> {
+	// -- Setup & Fixtures
+	let model = "aiapi_network::text-embedding-3-large";
+	let kind = AdapterKind::from_model(model)?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, model),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let embed =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default())?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::AiapiNetwork);
+	assert_eq!(embed.url, "https://api.aiapi.network/v1/embeddings");
+	assert_eq!(embed.payload.x_get::<String>("model")?, "text-embedding-3-large");
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]

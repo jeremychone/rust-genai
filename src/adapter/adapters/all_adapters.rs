@@ -427,6 +427,16 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- AiapiNetwork
+pub struct AiapiNetworkAdapter;
+impl_pass_through_adapter!(
+	name: AiapiNetworkAdapter,
+	kind: AdapterKind::AiapiNetwork,
+	key_env: Some("AI_API_KEY"),
+	endpoint: "https://api.aiapi.network/v1/",
+	delegate: OpenAIAdapter,
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
