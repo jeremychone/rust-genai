@@ -416,6 +416,17 @@ impl_pass_through_adapter!(
 	unsupported: [embeddings],
 );
 
+// -- BF16.ai
+pub struct Bf16Adapter;
+impl_pass_through_adapter!(
+	name: Bf16Adapter,
+	kind: AdapterKind::Bf16,
+	key_env: Some("BF16_API_KEY"),
+	endpoint: "https://api.bf16.ai/v1/",
+	delegate: OpenAIAdapter,
+	unsupported: [embeddings],
+);
+
 // -- TogetherAdapter
 pub struct TogetherAdapter;
 impl_pass_through_adapter!(
