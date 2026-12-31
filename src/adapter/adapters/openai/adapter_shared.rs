@@ -7,7 +7,7 @@ use super::cache_policy::{
 use super::schema::{OpenAiResponseFormatPlan, response_format_plan, tool_parameters_schema};
 use crate::adapter::adapters::openai::OpenAIAdapter;
 use crate::adapter::adapters::support::{
-	ensure_usage_object, get_api_key, is_reasoning_detail, usage_error, usage_tokens,
+	ensure_usage_object, get_api_key, is_reasoning_detail, sum_usage_tokens, usage_error, usage_tokens,
 };
 use crate::adapter::{AdapterDispatcher, AdapterKind, ServiceType, ToWebRequestOptions, WebRequestData};
 use crate::chat::{
@@ -453,7 +453,11 @@ impl OpenAIAdapter {
 			&& let Some(reasoning_tokens) = usage.completion_tokens_details.as_ref().and_then(|d| d.reasoning_tokens)
 		{
 			let completion_tokens = usage.completion_tokens.unwrap_or(0);
-			usage.completion_tokens = Some(completion_tokens + reasoning_tokens)
+			usage.completion_tokens = Some(sum_usage_tokens(
+				"completion_tokens",
+				&[completion_tokens, reasoning_tokens],
+				&mut parse_error,
+			))
 		}
 
 		usage.error = usage_error(raw_usage, parse_error);
@@ -759,6 +763,14 @@ impl OpenAIAdapter {
 
 		Ok(models)
 	}
+}
+
+/// Whether an OpenAI request can be sent without an `Authorization` header.
+///
+/// Only the two OpenAI kinds qualify. Their default auth is `AuthData::FromEnv`, so `AuthData::None` means the
+/// caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
+pub(in crate::adapter) fn is_keyless_openai(model: &ModelIden, auth: &AuthData) -> bool {
+	matches!(model.adapter_kind, AdapterKind::OpenAI | AdapterKind::OpenAIResp) && matches!(auth, AuthData::None)
 }
 
 /// Custom OpenAI structure for Adapters to use to customize

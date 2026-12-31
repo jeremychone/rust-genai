@@ -47,7 +47,7 @@ pub(in crate::adapter::adapters) enum AnthropicThinkingOff {
 	/// rejects `disabled`).
 	BetweenTools,
 	/// Thinking can't be turned off and `disabled` is rejected (Opus 5.5, Fable, Mythos): omit
-	/// `thinking`, leaving the model's default.
+	/// `thinking` and, when the model supports it, send the lowest `output_config.effort`.
 	Unsupported,
 }
 

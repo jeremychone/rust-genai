@@ -22,18 +22,28 @@ pub(in crate::adapter::adapters) fn insert_anthropic_reasoning(
 	let support_adaptive = capabilities.supports_adaptive_thinking;
 	let support_xhigh = capabilities.supports_xhigh_effort;
 
-	// `Zero` turns reasoning off as far as the model allows: no `output_config.effort` and no
-	// adaptive/legacy thinking payload, plus the model's opt-out (see `AnthropicThinkingOff`).
-	// `between_tools` (Sonnet 5.5) still thinks between tool calls; `Unsupported` models keep
-	// their default thinking.
+	// `Zero` turns reasoning off as far as the model allows: no adaptive/legacy thinking payload,
+	// plus the model's opt-out (see `AnthropicThinkingOff`).
+	// `between_tools` (Sonnet 5.5) still thinks between tool calls; `Unsupported` models always
+	// think, so they get their lowest effort instead of the default one.
 	if matches!(effort, ReasoningEffort::Zero) {
-		let thinking_type = match capabilities.thinking_off {
-			AnthropicThinkingOff::Disabled => Some("disabled"),
-			AnthropicThinkingOff::BetweenTools => Some("between_tools"),
-			AnthropicThinkingOff::OffByDefault | AnthropicThinkingOff::Unsupported => None,
-		};
-		if let Some(thinking_type) = thinking_type {
-			payload.x_insert("thinking", json!({"type": thinking_type}))?;
+		match capabilities.thinking_off {
+			AnthropicThinkingOff::OffByDefault => {}
+			AnthropicThinkingOff::Disabled => {
+				payload.x_insert("thinking", json!({"type": "disabled"}))?;
+			}
+			AnthropicThinkingOff::BetweenTools => {
+				tracing::debug!("ReasoningEffort::Zero: this model still thinks between tool calls");
+				payload.x_insert("thinking", json!({"type": "between_tools"}))?;
+			}
+			AnthropicThinkingOff::Unsupported => {
+				if support_effort {
+					tracing::debug!("ReasoningEffort::Zero: this model can't turn thinking off, sending low effort");
+					output_config.insert("effort".to_string(), json!("low"));
+				} else {
+					tracing::debug!("ReasoningEffort::Zero: this model can't turn thinking off, keeping its default");
+				}
+			}
 		}
 		return Ok(());
 	}
