@@ -1389,3 +1389,29 @@ fn support_ollama_payload(reasoning_effort: Option<ReasoningEffort>) -> Result<V
 }
 
 // endregion: --- Support
+
+#[test]
+fn test_openai_compatible_request_ignores_commentary() -> Result<()> {
+	// -- Setup & Fixtures
+	let assistant = ChatMessage::assistant(vec![
+		ContentPart::Commentary("Checking.".to_string()),
+		ContentPart::from_text("Done."),
+	]);
+
+	// -- Exec
+	let request = DeepSeekAdapter::to_web_request_data(
+		ServiceTarget {
+			model: ModelIden::new(AdapterKind::DeepSeek, "deepseek-v4-flash"),
+			auth: AuthData::from_single("test-key"),
+			endpoint: Endpoint::from_static("https://api.deepseek.com/v1/"),
+		},
+		ServiceType::Chat,
+		ChatRequest::from_user("hello").append_message(assistant),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(request.payload["messages"][1]["content"], "Done.");
+	assert!(request.payload["messages"][1].get("phase").is_none());
+	Ok(())
+}

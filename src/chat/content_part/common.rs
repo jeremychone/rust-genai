@@ -35,6 +35,10 @@ pub enum ContentPart {
 
 	#[from]
 	Custom(CustomPart),
+
+	/// Intermediate assistant text, separate from the answer and reasoning.
+	#[from(ignore)]
+	Commentary(String),
 }
 
 /// Constructors
@@ -204,6 +208,24 @@ impl ContentPart {
 		}
 	}
 
+	/// Borrow the commentary if present.
+	pub fn as_commentary(&self) -> Option<&str> {
+		if let ContentPart::Commentary(commentary) = self {
+			Some(commentary)
+		} else {
+			None
+		}
+	}
+
+	/// Extract the commentary, consuming the part.
+	pub fn into_commentary(self) -> Option<String> {
+		if let ContentPart::Commentary(commentary) = self {
+			Some(commentary)
+		} else {
+			None
+		}
+	}
+
 	/// Extract the custom part, consuming the part.
 	pub fn into_custom(self) -> Option<CustomPart> {
 		if let ContentPart::Custom(custom_part) = self {
@@ -222,6 +244,7 @@ impl ContentPart {
 	/// - For `Binary`: delegates to `Binary::size()`.
 	/// - For `ToolCall`: delegates to `ToolCall::size()`.
 	/// - For `ToolResponse`: delegates to `ToolResponse::size()`.
+	/// - For `Commentary`: the UTF-8 length of the string.
 	pub fn size(&self) -> usize {
 		match self {
 			ContentPart::Text(text) => text.len(),
@@ -230,6 +253,7 @@ impl ContentPart {
 			ContentPart::ToolResponse(tool_response) => tool_response.size(),
 			ContentPart::ThoughtSignature(thought) => thought.len(),
 			ContentPart::ReasoningContent(reasoning) => reasoning.len(),
+			ContentPart::Commentary(commentary) => commentary.len(),
 			ContentPart::Custom(_value) => 0, // TODO: will need to compute this size
 		}
 	}
@@ -299,6 +323,11 @@ impl ContentPart {
 	/// Returns true if this part is reasoning content.
 	pub fn is_reasoning_content(&self) -> bool {
 		matches!(self, ContentPart::ReasoningContent(_))
+	}
+
+	/// Returns true if this part is commentary.
+	pub fn is_commentary(&self) -> bool {
+		matches!(self, ContentPart::Commentary(_))
 	}
 
 	/// Returns true if this part is custom provider-specific content.

@@ -102,6 +102,7 @@ pub async fn extract_stream_end(mut chat_stream: ChatStream) -> TestResult<Strea
 		match stream_event {
 			ChatStreamEvent::Start => (), // nothing to do
 			ChatStreamEvent::Chunk(s_chunk) => content.push(s_chunk.content),
+			ChatStreamEvent::CommentaryChunk(_) => (),
 			ChatStreamEvent::ReasoningChunk(s_chunk) => reasoning_content.push(s_chunk.content),
 			ChatStreamEvent::ThoughtSignatureChunk(s_chunk) => thought_signature_chunks.push(s_chunk.content),
 			ChatStreamEvent::ToolCallChunk(tc) => tool_call_chunks.push(tc.tool_call),

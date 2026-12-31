@@ -174,6 +174,7 @@ async fn test_yakbak_ollama_ndjson_multi_event_order() -> TestResult<()> {
 		let event = event?;
 		match event {
 			ChatStreamEvent::Chunk(c) => labels.push(format!("chunk:{}", c.content)),
+			ChatStreamEvent::CommentaryChunk(c) => labels.push(format!("commentary:{}", c.content)),
 			ChatStreamEvent::ReasoningChunk(c) => labels.push(format!("reasoning:{}", c.content)),
 			ChatStreamEvent::ToolCallChunk(tc) => {
 				labels.push(format!("tool:{}:{}", tc.tool_call.call_id, tc.tool_call.fn_name))

@@ -465,6 +465,7 @@ impl OpenAIAdapter {
 								ContentPart::ToolResponse(_) => (),
 								ContentPart::ThoughtSignature(_) => (),
 								ContentPart::ReasoningContent(_) => (),
+								ContentPart::Commentary(_) => (),
 								// Custom are ignored for this logic
 								ContentPart::Custom(_) => {}
 							}
@@ -503,6 +504,7 @@ impl OpenAIAdapter {
 							ContentPart::Binary(_) => (),
 							ContentPart::ToolResponse(_) => (),
 							ContentPart::ThoughtSignature(_) => {}
+							ContentPart::Commentary(_) => {}
 							// OpenRouter's reasoning blocks, captured verbatim by the response path,
 							// go back verbatim: a signed or encrypted block cannot be rebuilt from
 							// the plaintext, and the gateway requires the original sequence. Blocks

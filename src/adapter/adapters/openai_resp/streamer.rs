@@ -1,12 +1,12 @@
 use super::{RespResponse, extract_resp_reasoning_texts};
 use crate::adapter::adapters::support::{StreamerCapturedData, StreamerOptions, new_frame_tap};
 use crate::adapter::inter_stream::{InterStreamEnd, InterStreamEvent};
-use crate::chat::{ChatOptionsSet, StopReason, ToolCall};
+use crate::chat::{ChatOptionsSet, ContentPart, StopReason, ToolCall};
 use crate::webc::{Event, EventSourceStream};
 use crate::{Error, ModelIden, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use value_ext::JsonValueExt;
@@ -26,6 +26,11 @@ pub struct OpenAIRespStreamer {
 	in_progress_tool_calls: BTreeMap<usize, ToolCall>,
 	custom_tool_call_indexes: BTreeSet<usize>,
 	streamed_reasoning_indexes: BTreeSet<usize>,
+	text_phases: BTreeMap<usize, bool>,
+	pending_text_deltas: BTreeMap<usize, Vec<String>>,
+	// Keep wire arrival order for legacy capture until we know whether the turn contains commentary.
+	captured_text_deltas: Vec<(usize, usize, String)>,
+	pending_events: VecDeque<InterStreamEvent>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -60,9 +65,9 @@ enum RespStreamEvent {
 	#[serde(rename = "response.output_text.delta")]
 	OutputTextDelta {
 		#[serde(default)]
-		_output_index: usize,
+		output_index: usize,
 		#[serde(default)]
-		_content_index: usize,
+		content_index: usize,
 		delta: String,
 	},
 
@@ -137,6 +142,10 @@ impl OpenAIRespStreamer {
 			in_progress_tool_calls: BTreeMap::new(),
 			custom_tool_call_indexes: BTreeSet::new(),
 			streamed_reasoning_indexes: BTreeSet::new(),
+			text_phases: BTreeMap::new(),
+			pending_text_deltas: BTreeMap::new(),
+			captured_text_deltas: Vec::new(),
+			pending_events: VecDeque::new(),
 		}
 	}
 
@@ -148,8 +157,9 @@ impl OpenAIRespStreamer {
 	/// Moves the tool calls streamed so far into `captured_data` (when capturing them),
 	/// parsing function call arguments that are JSON. Falls back to the function calls
 	/// listed in the terminal response's `output` when none were streamed.
-	fn capture_tool_calls(&mut self, output: &[Value]) {
+	fn capture_tool_calls(&mut self, output: &[Value]) -> Vec<usize> {
 		let mut tool_calls = Vec::new();
+		let mut tool_indexes = Vec::new();
 		for (index, mut tc) in std::mem::take(&mut self.in_progress_tool_calls) {
 			// Parse arguments if they are strings
 			if !self.custom_tool_call_indexes.contains(&index)
@@ -159,6 +169,7 @@ impl OpenAIRespStreamer {
 				tc.fn_arguments = args_val;
 			}
 			tool_calls.push(tc);
+			tool_indexes.push(index);
 		}
 
 		// Fallback: if no tool calls were captured incrementally
@@ -166,7 +177,7 @@ impl OpenAIRespStreamer {
 		// preceding OutputItemAdded / FunctionCallArgumentsDelta
 		// events), extract them from the response.output payload.
 		if tool_calls.is_empty() {
-			for item in output {
+			for (index, item) in output.iter().enumerate() {
 				let item_type = item.x_get_str("type").ok();
 				if matches!(item_type, Some("function_call" | "custom_tool_call")) {
 					let call_id = item.x_get_str("call_id").unwrap_or_default().to_string();
@@ -188,6 +199,7 @@ impl OpenAIRespStreamer {
 						fn_arguments,
 						thought_signatures: None,
 					});
+					tool_indexes.push(index);
 				}
 			}
 		}
@@ -195,6 +207,7 @@ impl OpenAIRespStreamer {
 		if self.options.capture_tool_calls && !tool_calls.is_empty() {
 			self.captured_data.tool_calls = Some(tool_calls);
 		}
+		tool_indexes
 	}
 
 	/// Fallback extraction of encrypted reasoning blobs (`thought_signatures`) and
@@ -237,6 +250,63 @@ impl OpenAIRespStreamer {
 		}
 	}
 
+	fn resolve_text_phase(&mut self, output_index: usize, is_commentary: bool) {
+		let is_commentary = *self.text_phases.entry(output_index).or_insert(is_commentary);
+		if let Some(deltas) = self.pending_text_deltas.remove(&output_index) {
+			self.pending_events.extend(deltas.into_iter().map(|delta| text_event(delta, is_commentary)));
+		}
+	}
+
+	fn capture_ordered_content(&mut self, tool_indexes: Vec<usize>) -> Option<Vec<ContentPart>> {
+		let deltas = std::mem::take(&mut self.captured_text_deltas);
+		let is_commentary = |index: &usize| self.text_phases.get(index) == Some(&true);
+		if !deltas.iter().any(|(index, _, _)| is_commentary(index)) {
+			if !deltas.is_empty() {
+				self.captured_data.content = Some(deltas.into_iter().map(|(_, _, delta)| delta).collect());
+			}
+			return None;
+		}
+
+		let mut text_parts = BTreeMap::<(usize, usize), String>::new();
+		for (output_index, content_index, delta) in deltas {
+			text_parts.entry((output_index, content_index)).or_default().push_str(&delta);
+		}
+		let mut parts: Vec<_> = text_parts
+			.into_iter()
+			.map(|((index, _), text)| {
+				let part = if is_commentary(&index) {
+					ContentPart::Commentary(text)
+				} else {
+					ContentPart::Text(text)
+				};
+				(index, part)
+			})
+			.collect();
+		if let Some(tool_calls) = self.captured_data.tool_calls.take() {
+			parts.extend(tool_indexes.into_iter().zip(tool_calls.into_iter().map(ContentPart::ToolCall)));
+		}
+		parts.sort_by_key(|(index, _)| *index);
+		Some(parts.into_iter().map(|(_, part)| part).collect())
+	}
+
+	fn finish(&mut self, output: &[Value], response_id: Option<String>) -> Poll<Option<Result<InterStreamEvent>>> {
+		self.done = true;
+		while let Some((&index, _)) = self.pending_text_deltas.first_key_value() {
+			let is_commentary = output.get(index).and_then(message_phase).unwrap_or(false);
+			self.resolve_text_phase(index, is_commentary);
+		}
+
+		let tool_indexes = self.capture_tool_calls(output);
+		self.capture_reasoning_output(output);
+		let ordered_content = self.capture_ordered_content(tool_indexes);
+		let end = self.take_end(response_id);
+		self.pending_events.push_back(match ordered_content {
+			Some(parts) => InterStreamEvent::EndWithOrderedContent(end, parts),
+			None => InterStreamEvent::End(end),
+		});
+		Poll::Ready(self.pending_events.pop_front().map(Ok))
+	}
+
 	fn take_end(&mut self, response_id: Option<String>) -> InterStreamEnd {
 		InterStreamEnd {
 			captured_usage: self.captured_data.usage.take(),
@@ -255,6 +325,9 @@ impl futures::Stream for OpenAIRespStreamer {
 	type Item = Result<InterStreamEvent>;
 
 	fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+		if let Some(event) = self.pending_events.pop_front() {
+			return Poll::Ready(Some(Ok(event)));
+		}
 		if self.done {
 			return Poll::Ready(None);
 		}
@@ -303,6 +376,12 @@ impl futures::Stream for OpenAIRespStreamer {
 
 						RespStreamEvent::OutputItemAdded { output_index, item } => {
 							let item_type = item.x_get_str("type").ok();
+							if let Some(is_commentary) = message_phase(&item) {
+								self.resolve_text_phase(output_index, is_commentary);
+								if let Some(event) = self.pending_events.pop_front() {
+									return Poll::Ready(Some(Ok(event)));
+								}
+							}
 							if matches!(item_type, Some("function_call" | "custom_tool_call")) {
 								if item_type == Some("custom_tool_call") {
 									self.custom_tool_call_indexes.insert(output_index);
@@ -317,6 +396,12 @@ impl futures::Stream for OpenAIRespStreamer {
 
 						RespStreamEvent::OutputItemDone { output_index, item } => {
 							let item_type = item.x_get_str("type").ok();
+							if item_type == Some("message") {
+								self.resolve_text_phase(output_index, message_phase(&item).unwrap_or(false));
+								if let Some(event) = self.pending_events.pop_front() {
+									return Poll::Ready(Some(Ok(event)));
+								}
+							}
 							// Capture encrypted reasoning blobs from `type: "reasoning"`
 							// items as they finalise. Some Responses-API-shaped proxies
 							// don't include `response.output` in the terminal
@@ -375,11 +460,19 @@ impl futures::Stream for OpenAIRespStreamer {
 							continue;
 						}
 
-						RespStreamEvent::OutputTextDelta { delta, .. } => {
+						RespStreamEvent::OutputTextDelta {
+							output_index,
+							content_index,
+							delta,
+						} => {
 							if self.options.capture_content {
-								self.captured_data.content.get_or_insert_with(String::new).push_str(&delta);
+								self.captured_text_deltas.push((output_index, content_index, delta.clone()));
 							}
-							return Poll::Ready(Some(Ok(InterStreamEvent::Chunk(delta))));
+							if let Some(&is_commentary) = self.text_phases.get(&output_index) {
+								return Poll::Ready(Some(Ok(text_event(delta, is_commentary))));
+							}
+							self.pending_text_deltas.entry(output_index).or_default().push(delta);
+							continue;
 						}
 
 						RespStreamEvent::ReasoningTextDelta {
@@ -428,19 +521,13 @@ impl futures::Stream for OpenAIRespStreamer {
 						}
 
 						RespStreamEvent::ResponseCompleted { response } => {
-							self.done = true;
 							self.captured_data.stop_reason = Some(response.stop_reason_raw());
 
 							if self.options.capture_usage {
 								self.captured_data.usage = response.usage.map(Into::into);
 							}
 
-							self.capture_tool_calls(&response.output);
-							self.capture_reasoning_output(&response.output);
-
-							let inter_stream_end = self.take_end(Some(response.id));
-
-							return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
+							return self.finish(&response.output, Some(response.id));
 						}
 
 						RespStreamEvent::ResponseFailed { response } => {
@@ -458,17 +545,12 @@ impl futures::Stream for OpenAIRespStreamer {
 						}
 
 						RespStreamEvent::ResponseIncomplete { response } => {
-							self.done = true;
 							self.captured_data.stop_reason = Some(response.stop_reason_raw());
 							// A response cut short (e.g., by `max_output_tokens`) keeps the tool
 							// calls it streamed, a truncated call with its arguments as far as
 							// they got (left as a string when they do not parse).
-							self.capture_tool_calls(&response.output);
-							self.capture_reasoning_output(&response.output);
 							self.captured_data.usage = response.usage.map(Into::into);
-							let inter_stream_end = self.take_end(Some(response.id));
-
-							return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
+							return self.finish(&response.output, Some(response.id));
 						}
 
 						RespStreamEvent::Error => {
@@ -513,9 +595,7 @@ impl futures::Stream for OpenAIRespStreamer {
 							})));
 						}
 						// No terminal frame to read the output from, so keep the tool calls that streamed.
-						self.capture_tool_calls(&[]);
-						let inter_stream_end = self.take_end(None);
-						return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
+						return self.finish(&[], None);
 					}
 					return Poll::Ready(None);
 				}
@@ -527,6 +607,25 @@ impl futures::Stream for OpenAIRespStreamer {
 }
 
 // region:    --- Support
+
+fn message_phase(item: &Value) -> Option<bool> {
+	if item.get("type")?.as_str()? != "message" {
+		return None;
+	}
+	match item.get("phase")?.as_str()? {
+		"commentary" => Some(true),
+		"final_answer" => Some(false),
+		_ => None,
+	}
+}
+
+fn text_event(delta: String, is_commentary: bool) -> InterStreamEvent {
+	if is_commentary {
+		InterStreamEvent::CommentaryChunk(delta)
+	} else {
+		InterStreamEvent::Chunk(delta)
+	}
+}
 
 enum TerminalFrame {
 	Completed,

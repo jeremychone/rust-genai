@@ -795,3 +795,135 @@ fn test_openai_resp_missing_env_still_fails() {
 }
 
 // endregion: --- Keyless
+
+#[test]
+fn test_openai_resp_to_chat_response_separates_commentary_from_answers() -> Result<()> {
+	// -- Setup & Fixtures
+	let model = ModelIden::new(AdapterKind::OpenAIResp, "gpt-5.6");
+	let body = json!({
+		"id": "resp_1",
+		"status": "completed",
+		"model": "gpt-5.6",
+		"output": [
+			{"type": "message", "phase": "commentary", "content": [
+				{"type": "output_text", "text": "Hello"},
+				{"type": "output_text", "text": "Checking."}
+			]},
+			{"type": "reasoning", "encrypted_content": "opaque"},
+			{"type": "message", "phase": "final_answer", "content": [
+				{"type": "output_text", "text": "Hello"}
+			]},
+			{"type": "message", "phase": "commentary", "content": [
+				{"type": "output_text", "text": "Done checking."}
+			]}
+		]
+	});
+
+	// -- Exec
+	let response = OpenAIRespAdapter::to_chat_response(
+		model,
+		WebResponse {
+			status: reqwest::StatusCode::OK,
+			body,
+		},
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(response.first_text(), Some("Hello"));
+	assert_eq!(response.texts(), ["Hello"]);
+	assert_eq!(response.content.joined_texts().as_deref(), Some("Hello"));
+	assert_eq!(response.content.clone().into_joined_texts().as_deref(), Some("Hello"));
+	assert_eq!(response.content.clone().into_first_text().as_deref(), Some("Hello"));
+	assert_eq!(response.content.clone().into_texts(), ["Hello"]);
+	assert_eq!(response.content.thought_signatures(), ["opaque"]);
+
+	let content = response.content;
+	assert!(content.contains_commentary());
+	assert_eq!(content.commentaries(), ["Hello", "Checking.", "Done checking."]);
+	assert_eq!(content.commentary_and_texts(), ["Hello", "Checking.", "Hello", "Done checking."]);
+	assert_eq!(
+		content.commentary_and_text_parts().map(ContentPart::is_commentary).collect::<Vec<_>>(),
+		[true, true, false, true]
+	);
+	assert_eq!(content.into_commentaries(), ["Hello", "Checking.", "Done checking."]);
+	Ok(())
+}
+
+#[test]
+fn test_openai_resp_from_resp_output_item_defaults_to_text_without_commentary_phase() -> Result<()> {
+	// -- Setup & Fixtures
+	let message = json!({
+		"type": "message",
+		"content": [{"type": "output_text", "text": "Hello"}]
+	});
+
+	// -- Exec & Check
+	for phase in [None, Some(Value::Null), Some(json!("unknown")), Some(json!("final_answer"))] {
+		let mut item = message.clone();
+		if let Some(phase) = phase {
+			item["phase"] = phase;
+		}
+		let content = MessageContent::from_parts(ContentPart::from_resp_output_item(item)?);
+		assert_eq!(content.first_text(), Some("Hello"));
+		assert!(!content.contains_commentary());
+	}
+
+	let mut item = message;
+	item["phase"] = json!("commentary");
+	let content = MessageContent::from_parts(ContentPart::from_resp_output_item(item)?);
+	assert_eq!(content.first_text(), None);
+	assert_eq!(content.joined_texts(), None);
+	assert_eq!(content.commentaries(), ["Hello"]);
+	assert_eq!(content.size(), "Hello".len());
+
+	let reasoning_only = MessageContent::from(ContentPart::ReasoningContent("thought".to_string()));
+	assert!(reasoning_only.commentary_and_texts().is_empty());
+
+	Ok(())
+}
+
+#[test]
+fn test_openai_resp_into_openai_request_parts_preserves_commentary_around_tool_calls() -> Result<()> {
+	// -- Setup & Fixtures
+	let model = ModelIden::new(AdapterKind::OpenAIResp, "gpt-5.6");
+	let request = ChatRequest::new(vec![
+		ChatMessage::user("weather"),
+		ChatMessage::assistant(vec![
+			ContentPart::Commentary("Checking.".to_string()),
+			ContentPart::ToolCall(ToolCall {
+				call_id: "call_1".to_string(),
+				fn_name: "weather".to_string(),
+				fn_arguments: json!({}),
+				thought_signatures: None,
+			}),
+			ContentPart::Commentary("Still checking.".to_string()),
+			ContentPart::from_text("Forecast ready."),
+		]),
+	]);
+
+	// -- Exec
+	let parts = OpenAIRespAdapter::into_openai_request_parts(&model, request, None)?;
+
+	// -- Check
+	assert_eq!(
+		parts.input_items,
+		vec![
+			json!({"role": "user", "content": "weather"}),
+			json!({
+				"type": "message", "role": "assistant", "phase": "commentary",
+				"content": [{"type": "output_text", "text": "Checking."}]
+			}),
+			json!({"type": "function_call", "call_id": "call_1", "name": "weather", "arguments": "{}"}),
+			json!({
+				"type": "message", "role": "assistant", "phase": "commentary",
+				"content": [{"type": "output_text", "text": "Still checking."}]
+			}),
+			json!({
+				"type": "message", "role": "assistant",
+				"content": [{"type": "output_text", "text": "Forecast ready."}]
+			}),
+		]
+	);
+	Ok(())
+}

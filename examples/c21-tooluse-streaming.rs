@@ -68,6 +68,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 			ChatStreamEvent::Chunk(chunk) => {
 				print!("{}", chunk.content);
 			}
+			ChatStreamEvent::CommentaryChunk(chunk) => {
+				println!("  CommentaryChunk: {}", chunk.content);
+			}
 			ChatStreamEvent::ToolCallChunk(chunk) => {
 				println!("  ToolCallChunk: {:?}", chunk.tool_call);
 			}

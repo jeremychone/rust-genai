@@ -32,6 +32,8 @@ impl PrintChatStreamOptions {
 
 /// Write the streamed chat response to stdout and return the concatenated content.
 ///
+/// Commentary is shown only when event printing is enabled and is not returned.
+///
 /// Stdout is flushed before returning, even on error.
 pub async fn print_chat_stream(
 	chat_res: ChatStreamResponse,
@@ -67,6 +69,7 @@ async fn print_chat_stream_inner(
 	let print_events = options.and_then(|o| o.print_events).unwrap_or_default();
 
 	let mut first_chunk = true;
+	let mut first_commentary_chunk = true;
 	let mut first_reasoning_chunk = true;
 	let mut first_thought_signature_chunk = true;
 	let mut first_tool_chunk = true;
@@ -94,6 +97,17 @@ async fn print_chat_stream_inner(
 							)
 						} else {
 							(None, Some(content), true)
+						}
+					}
+
+					ChatStreamEvent::CommentaryChunk(StreamChunk { content }) => {
+						if print_events {
+							let event_info = first_commentary_chunk
+								.then(|| "\n-- ChatStreamEvent::CommentaryChunk:\n".to_string());
+							first_commentary_chunk = false;
+							(event_info, Some(content), false)
+						} else {
+							(None, None, false)
 						}
 					}
 
