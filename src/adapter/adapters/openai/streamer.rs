@@ -683,6 +683,23 @@ mod tests {
 	}
 
 	#[test]
+	fn test_take_finish_reason_usage_saturates_xai_completion_tokens() {
+		let mut message_data = serde_json::json!({
+			"usage": {
+				"completion_tokens": i32::MAX,
+				"total_tokens": 1000,
+				"completion_tokens_details": {"reasoning_tokens": 1}
+			}
+		});
+
+		let usage =
+			take_finish_reason_usage(&mut message_data, AdapterKind::Xai, true).expect("usage should be captured");
+
+		assert_eq!(usage.completion_tokens, Some(i32::MAX));
+		assert_eq!(usage.total_tokens, Some(1000));
+	}
+
+	#[test]
 	fn test_take_finish_reason_usage_ignores_null_deepseek_usage() {
 		let mut message_data = serde_json::json!({
 			"usage": null

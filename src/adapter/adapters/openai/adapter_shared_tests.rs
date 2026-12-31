@@ -133,6 +133,37 @@ fn test_null_usage_is_treated_as_absent_usage() -> Result<()> {
 	Ok(())
 }
 
+#[test]
+fn test_xai_usage_saturates_completion_tokens() -> Result<()> {
+	// -- Setup & Fixtures
+	let max = i32::MAX;
+	let cases = [
+		(AdapterKind::Xai, json!(35), 192, 227),
+		(AdapterKind::Xai, json!(max - 10), 10, max),
+		(AdapterKind::Xai, json!(max), 1, max),
+		(AdapterKind::Xai, Value::Null, 192, 192),
+		(AdapterKind::OpenAI, json!(35), 192, 35),
+	];
+
+	for (adapter, completion, reasoning, expected) in cases {
+		// -- Exec
+		let usage = OpenAIAdapter::into_usage(
+			adapter,
+			json!({
+				"completion_tokens": completion,
+				"total_tokens": 1000,
+				"completion_tokens_details": {"reasoning_tokens": reasoning}
+			}),
+		);
+
+		// -- Check
+		assert_eq!(usage.completion_tokens, Some(expected));
+		assert_eq!(usage.total_tokens, Some(1000));
+	}
+
+	Ok(())
+}
+
 /// When an assistant message carries reasoning_content, it must appear
 /// in the serialized JSON so providers that require it (Kimi, DeepSeek)
 /// don't reject the request.
