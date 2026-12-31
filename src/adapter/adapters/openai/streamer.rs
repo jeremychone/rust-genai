@@ -253,6 +253,79 @@ impl OpenAIStreamer {
 			}
 		}
 	}
+
+	fn finish(&mut self) -> InterStreamEnd {
+		self.done = true;
+
+		let captured_usage = if self.options.capture_usage {
+			self.captured_data.usage.take()
+		} else {
+			None
+		};
+
+		// NOTE: here we attempt to parse the `fn_arguments` if it is string, because it means that it was accumulated
+		let tool_calls = std::mem::take(&mut self.tool_calls);
+		let captured_tool_calls = if !tool_calls.is_empty() {
+			let tools_calls: Vec<ToolCall> = tool_calls
+				.into_values()
+				.map(|tool_call| {
+					let ToolCall {
+						call_id,
+						fn_name,
+						fn_arguments,
+						..
+					} = tool_call;
+					// parse fn_arguments if needed
+					let fn_arguments = match fn_arguments {
+						Value::String(fn_arguments_string) => {
+							// NOTE: Here we are resilient for now, if we cannot parse, just return the original String
+							match serde_json::from_str::<Value>(&fn_arguments_string) {
+								Ok(fn_arguments) => fn_arguments,
+								Err(_) => Value::String(fn_arguments_string),
+							}
+						}
+						_ => fn_arguments,
+					};
+
+					ToolCall {
+						call_id,
+						fn_name,
+						fn_arguments,
+						thought_signatures: None,
+					}
+				})
+				.collect();
+			Some(tools_calls)
+		} else {
+			None
+		};
+
+		// OpenRouter's reasoning blocks lead the content as `Custom` parts, as in a
+		// non-streamed answer, so the next request sends them back as `reasoning_details`.
+		let reasoning_details = std::mem::take(&mut self.reasoning_details);
+		let captured_thought_blocks = (!reasoning_details.is_empty()).then(|| {
+			reasoning_details
+				.into_iter()
+				.map(|data| {
+					InterStreamThoughtBlock::Custom(CustomPart {
+						model_iden: Some(self.options.model_iden.clone()),
+						data,
+					})
+				})
+				.collect()
+		});
+
+		InterStreamEnd {
+			captured_usage,
+			captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
+			captured_text_content: self.captured_data.content.take(),
+			captured_reasoning_content: self.captured_data.reasoning_content.take(),
+			captured_tool_calls,
+			captured_thought_signatures: None,
+			captured_thought_blocks,
+			captured_response_id: None,
+		}
+	}
 }
 
 impl futures::Stream for OpenAIStreamer {
@@ -271,97 +344,22 @@ impl futures::Stream for OpenAIStreamer {
 			match event {
 				Some(Ok(Event::Open)) => return Poll::Ready(Some(Ok(InterStreamEvent::Start))),
 				Some(Ok(Event::Message(message))) => {
-					// -- End Message
-					// According to OpenAI Spec, this is the end message
 					if message.data == "[DONE]" {
-						self.done = true;
-
-						// -- Build the usage and captured_content
-						// TODO: Needs to clarify wh for usage we do not adopt the same strategy from captured content below
-						let captured_usage = if self.options.capture_usage {
-							self.captured_data.usage.take()
-						} else {
-							None
-						};
-
-						// -- Process the captured_tool_calls
-						// NOTE: here we attempt to parse the `fn_arguments` if it is string, because it means that it was accumulated
-						let tool_calls = std::mem::take(&mut self.tool_calls);
-						let captured_tool_calls = if !tool_calls.is_empty() {
-							let tools_calls: Vec<ToolCall> = tool_calls
-								.into_values()
-								.map(|tool_call| {
-									// extrat
-									let ToolCall {
-										call_id,
-										fn_name,
-										fn_arguments,
-										..
-									} = tool_call;
-									// parse fn_arguments if needed
-									let fn_arguments = match fn_arguments {
-										Value::String(fn_arguments_string) => {
-											// NOTE: Here we are resilient for now, if we cannot parse, just return the original String
-											match serde_json::from_str::<Value>(&fn_arguments_string) {
-												Ok(fn_arguments) => fn_arguments,
-												Err(_) => Value::String(fn_arguments_string),
-											}
-										}
-										_ => fn_arguments,
-									};
-
-									ToolCall {
-										call_id,
-										fn_name,
-										fn_arguments,
-										thought_signatures: None,
-									}
-								})
-								.collect();
-							Some(tools_calls)
-						} else {
-							None
-						};
-
-						// OpenRouter's reasoning blocks lead the content as `Custom` parts, as in a
-						// non-streamed answer, so the next request sends them back as `reasoning_details`.
-						let reasoning_details = std::mem::take(&mut self.reasoning_details);
-						let captured_thought_blocks = (!reasoning_details.is_empty()).then(|| {
-							reasoning_details
-								.into_iter()
-								.map(|data| {
-									InterStreamThoughtBlock::Custom(CustomPart {
-										model_iden: Some(self.options.model_iden.clone()),
-										data,
-									})
-								})
-								.collect()
-						});
-
-						// Return the internal stream end
-						let inter_stream_end = InterStreamEnd {
-							captured_usage,
-							captured_stop_reason: self.captured_data.stop_reason.take().map(StopReason::from),
-							captured_text_content: self.captured_data.content.take(),
-							captured_reasoning_content: self.captured_data.reasoning_content.take(),
-							captured_tool_calls,
-							captured_thought_signatures: None,
-							captured_thought_blocks,
-							captured_response_id: None,
-						};
-
-						return Poll::Ready(Some(Ok(InterStreamEvent::End(inter_stream_end))));
+						return Poll::Ready(Some(Ok(InterStreamEvent::End(self.finish()))));
 					}
 
 					// -- Other Content Messages
 					// Parse to get the choice
-					let mut message_data: Value =
-						serde_json::from_str(&message.data).map_err(|serde_error| Error::StreamParse {
+					let mut message_data: Value = serde_json::from_str(&message.data).map_err(|serde_error| {
+						self.done = true;
+						Error::StreamParse {
 							model_iden: self.options.model_iden.clone(),
 							serde_error,
-						})?;
+						}
+					})?;
 
 					if let Some(error) = take_stream_error(&mut message_data, &self.options.model_iden) {
+						self.done = true;
 						return Poll::Ready(Some(Err(error)));
 					}
 
@@ -422,12 +420,18 @@ impl futures::Stream for OpenAIStreamer {
 					}
 				}
 				Some(Err(err)) => {
+					self.done = true;
 					tracing::error!("Error: {}", err);
 					return Poll::Ready(Some(Err(Error::WebStream {
 						model_iden: self.options.model_iden.clone(),
 						cause: err.to_string(),
 						error: err,
 					})));
+				}
+				// Some compatible servers close after the usage frame without [DONE].
+				// Wait for EOF to keep trailing usage, and never complete a truncated choice.
+				None if self.captured_data.stop_reason.is_some() => {
+					return Poll::Ready(Some(Ok(InterStreamEvent::End(self.finish()))));
 				}
 				None => {
 					return Poll::Ready(None);
