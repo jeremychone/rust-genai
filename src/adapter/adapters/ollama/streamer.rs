@@ -20,7 +20,7 @@ pub struct OllamaStreamer<S> {
 	options: StreamerOptions,
 
 	// -- Set by the poll_next
-	/// Flag to prevent polling after a done event
+	/// Flag to prevent polling after a done event, or after an error, so that no `End` or second error follows it
 	done: bool,
 
 	/// Events parsed from already-polled lines but not yet emitted. A single NDJSON line
@@ -61,8 +61,6 @@ impl<S> OllamaStreamer<S> {
 		// The response has already started (status 200), so Ollama reports a failure as an
 		// `{"error": "..."}` line. Ref: <https://docs.ollama.com/api/errors#streaming-errors>
 		if let Ok(error_body) = data.x_take::<Value>("error") {
-			self.done = true;
-			self.events.clear();
 			return Err(Error::ChatResponse {
 				model_iden: self.options.model_iden.clone(),
 				body: error_body,
@@ -237,7 +235,11 @@ where
 							continue;
 						}
 
-						self.process_line(line)?;
+						if let Err(err) = self.process_line(line) {
+							self.done = true;
+							self.events.clear();
+							return Poll::Ready(Some(Err(err)));
+						}
 
 						// A done line ends the stream; the rest of the chunk is ignored
 						// (the End event is queued and will be emitted last).
@@ -249,6 +251,7 @@ where
 					// carried no event-bearing field.
 				}
 				Poll::Ready(Some(Err(err))) => {
+					self.done = true;
 					return Poll::Ready(Some(Err(Error::WebStream {
 						model_iden: self.options.model_iden.clone(),
 						cause: err.to_string(),
@@ -256,9 +259,13 @@ where
 					})));
 				}
 				Poll::Ready(None) => {
-					// The inner stream ended without a done event; synthesize a final End.
+					// A `"done": true` line queues `End` and stops polling, so reaching the close of the
+					// stream means the answer may be cut.
 					self.done = true;
-					return Poll::Ready(Some(Ok(InterStreamEvent::End(self.build_inter_stream_end()))));
+					return Poll::Ready(Some(Err(Error::StreamParse {
+						model_iden: self.options.model_iden.clone(),
+						serde_error: serde::de::Error::custom("stream ended before a line with `done: true`"),
+					})));
 				}
 				Poll::Pending => return Poll::Pending,
 			}
@@ -361,7 +368,7 @@ mod tests {
 	#[tokio::test]
 	async fn test_stream_line_with_content_and_tool_calls_emits_all() -> Result<()> {
 		// -- Setup & Fixtures
-		let chunks = vec![r#"{"message":{"content":"Checking the weather now.","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}},"id":"call_a"},{"function":{"name":"get_time","arguments":{}},"id":"call_b"}]}}"#.to_string()];
+		let chunks = vec![r#"{"message":{"content":"Checking the weather now.","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}},"id":"call_a"},{"function":{"name":"get_time","arguments":{}},"id":"call_b"}]},"done":true,"done_reason":"stop"}"#.to_string()];
 
 		// -- Exec
 		let events = support_collect_events(support_streamer(chunks, ChatOptionsSet::default())).await?;
@@ -395,6 +402,7 @@ mod tests {
 		let chunks = vec![
 			r#"{"message":{"thinking":"thinking part"}}"#.to_string(),
 			r#"{"message":{"content":"content part"}}"#.to_string(),
+			r#"{"message":{"content":""},"done":true,"done_reason":"stop"}"#.to_string(),
 		];
 
 		// -- Exec
@@ -461,7 +469,7 @@ mod tests {
 		// -- Setup & Fixtures
 		let chunks = vec![format!(
 			"{}\n{}",
-			r#"{"message":{"thinking":"reasoning"}}"#, r#"{"message":{"content":"answer"}}"#
+			r#"{"message":{"thinking":"reasoning"}}"#, r#"{"message":{"content":"answer"},"done":true}"#
 		)];
 
 		// -- Exec
@@ -512,9 +520,58 @@ mod tests {
 
 		// -- Exec
 		let event = streamer.next().await;
+		let next = streamer.next().await;
 
 		// -- Check
 		assert!(matches!(event, Some(Err(Error::StreamParse { .. }))), "got {event:?}");
+		assert!(next.is_none(), "the stream stops after the error, got {next:?}");
+
+		Ok(())
+	}
+
+	/// A stream that closes before a `"done": true` line may be cut, so it ends with an error, not an `End`.
+	#[tokio::test]
+	async fn test_stream_closed_before_done_yields_error() -> Result<()> {
+		// -- Setup & Fixtures
+		let chunks = vec![r#"{"message":{"role":"assistant","content":"Hel"},"done":false}"#.to_string()];
+		let mut streamer = support_streamer(chunks, ChatOptionsSet::default());
+
+		// -- Exec
+		let first = streamer.next().await;
+		let second = streamer.next().await;
+		let third = streamer.next().await;
+
+		// -- Check
+		assert!(matches!(first, Some(Ok(InterStreamEvent::Chunk(_)))), "got {first:?}");
+		assert!(matches!(second, Some(Err(Error::StreamParse { .. }))), "got {second:?}");
+		assert!(third.is_none(), "the stream stops after the error, got {third:?}");
+
+		Ok(())
+	}
+
+	/// A transport error (e.g., the server dies mid-answer) is not followed by an `End`.
+	#[tokio::test]
+	async fn test_stream_transport_error_is_not_followed_by_end() -> Result<()> {
+		// -- Setup & Fixtures
+		let items: Vec<LineItem> = vec![
+			Ok(r#"{"message":{"role":"assistant","content":"Hel"},"done":false}"#.to_string()),
+			Err("connection reset".into()),
+		];
+		let mut streamer = OllamaStreamer::new_with_inner(
+			futures::stream::iter(items),
+			ModelIden::new(AdapterKind::Ollama, "qwen3"),
+			ChatOptionsSet::default(),
+		);
+
+		// -- Exec
+		let first = streamer.next().await;
+		let second = streamer.next().await;
+		let third = streamer.next().await;
+
+		// -- Check
+		assert!(matches!(first, Some(Ok(InterStreamEvent::Chunk(_)))), "got {first:?}");
+		assert!(matches!(second, Some(Err(Error::WebStream { .. }))), "got {second:?}");
+		assert!(third.is_none(), "the stream stops after the error, got {third:?}");
 
 		Ok(())
 	}
