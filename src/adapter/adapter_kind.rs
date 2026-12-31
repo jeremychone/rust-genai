@@ -226,6 +226,10 @@ pub enum AdapterKind {
 	/// Example: `bf16::deepseek/deepseek-v4.1-flash-uncensored`. Website: <https://bf16.ai>.
 	/// Uses `BF16_API_KEY`. Embeddings are not supported.
 	Bf16,
+	/// AI API (aiapi.network): prepaid OpenAI-compatible API, selected via the `aiapi_network::` namespace.
+	/// Example: `aiapi_network::deepseek-v4.1-flash`. Docs: <https://docs.aiapi.network>.
+	/// Uses `AI_API_KEY`. Embeddings use an embedding model ID, e.g. `aiapi_network::text-embedding-3-large`.
+	AiapiNetwork,
 
 	/// For MiniMax (Anthropic-compatible protocol)
 	MiniMax,
@@ -296,6 +300,7 @@ adapter_kind_str_maps! {
 	AtmoRouter         => "AtmoRouter",         "atmorouter",          adapters::all_adapters::AtmoRouterAdapter;
 	Flatkey            => "Flatkey",            "flatkey",             adapters::all_adapters::FlatkeyAdapter;
 	Bf16               => "Bf16",               "bf16",                adapters::all_adapters::Bf16Adapter;
+	AiapiNetwork       => "AiapiNetwork",       "aiapi_network",       adapters::all_adapters::AiapiNetworkAdapter;
 	MiniMax            => "MiniMax",            "minimax",             adapters::all_adapters::MiniMaxAdapter;
 }
 

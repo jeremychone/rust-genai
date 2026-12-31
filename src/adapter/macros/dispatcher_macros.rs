@@ -240,6 +240,10 @@ macro_rules! dispatch_adapter {
 				type A = crate::adapter::adapters::all_adapters::[<Bf16 Adapter>];
 				$body
 			}
+			crate::adapter::AdapterKind::AiapiNetwork => {
+				type A = crate::adapter::adapters::all_adapters::[<AiapiNetwork Adapter>];
+				$body
+			}
 
 			crate::adapter::AdapterKind::Custom(_) => {
 				type A = crate::adapter::adapters::all_adapters::[<Custom Adapter>];
