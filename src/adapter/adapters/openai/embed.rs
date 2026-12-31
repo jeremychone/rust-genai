@@ -1,11 +1,11 @@
 //! OpenAI Embeddings API implementation
 //! API Documentation: <https://platform.openai.com/docs/api-reference/embeddings>
 
+use crate::adapter::adapters::openai::is_keyless_openai;
 use crate::adapter::adapters::support::get_api_key;
-use crate::adapter::{Adapter, AdapterKind, ServiceType, WebRequestData, adapters};
+use crate::adapter::{Adapter, ServiceType, WebRequestData, adapters};
 use crate::chat::Usage;
 use crate::embed::{EmbedOptionsSet, EmbedRequest, EmbedResponse, Embedding};
-use crate::resolver::AuthData;
 use crate::webc::WebResponse;
 use crate::{Error, Headers, ModelIden, Result, ServiceTarget};
 use serde::{Deserialize, Serialize};
@@ -97,9 +97,7 @@ pub fn to_embed_request_data(
 	options_set: EmbedOptionsSet<'_, '_>,
 ) -> Result<WebRequestData> {
 	let ServiceTarget { model, auth, .. } = service_target;
-	// NOTE: Only for the OpenAI kind itself, whose default auth is `AuthData::FromEnv`, so `AuthData::None`
-	//       means the caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
-	let allow_anonymous = matches!(auth, AuthData::None) && matches!(model.adapter_kind, AdapterKind::OpenAI);
+	let allow_anonymous = is_keyless_openai(&model, &auth);
 	let mut headers = Headers::from(("Content-Type", "application/json"));
 	if !allow_anonymous {
 		let api_key = get_api_key(auth, &model)?;
@@ -196,7 +194,8 @@ pub fn to_embed_response(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::resolver::Endpoint;
+	use crate::adapter::AdapterKind;
+	use crate::resolver::{AuthData, Endpoint};
 	use reqwest::StatusCode;
 
 	fn embed_response(embedding: serde_json::Value) -> Result<EmbedResponse> {

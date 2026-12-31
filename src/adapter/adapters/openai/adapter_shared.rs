@@ -658,6 +658,14 @@ impl OpenAIAdapter {
 	}
 }
 
+/// Whether an OpenAI request can be sent without an `Authorization` header.
+///
+/// Only the two OpenAI kinds qualify. Their default auth is `AuthData::FromEnv`, so `AuthData::None` means the
+/// caller set it explicitly (e.g., keyless OpenAI-compatible endpoint). Delegating adapters keep requiring a key.
+pub(in crate::adapter) fn is_keyless_openai(model: &ModelIden, auth: &AuthData) -> bool {
+	matches!(model.adapter_kind, AdapterKind::OpenAI | AdapterKind::OpenAIResp) && matches!(auth, AuthData::None)
+}
+
 /// Custom OpenAI structure for Adapters to use to customize
 /// the default [`OpenAIAdapter::util_to_web_request_data`]
 ///
