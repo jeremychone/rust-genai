@@ -407,9 +407,8 @@ impl futures::Stream for OpenAIRespStreamer {
 
 						RespStreamEvent::FunctionCallArgumentsDelta { output_index, delta } => {
 							if let Some(tool_call) = self.in_progress_tool_calls.get_mut(&output_index) {
-								if let Some(args) = tool_call.fn_arguments.as_str() {
-									let new_args = format!("{}{}", args, delta);
-									tool_call.fn_arguments = Value::String(new_args);
+								if let Value::String(args) = &mut tool_call.fn_arguments {
+									args.push_str(&delta);
 								}
 
 								let tool_call_to_send = tool_call.clone();
@@ -420,8 +419,8 @@ impl futures::Stream for OpenAIRespStreamer {
 
 						RespStreamEvent::CustomToolCallInputDelta { output_index, delta } => {
 							if let Some(tool_call) = self.in_progress_tool_calls.get_mut(&output_index) {
-								if let Some(input) = tool_call.fn_arguments.as_str() {
-									tool_call.fn_arguments = Value::String(format!("{input}{delta}"));
+								if let Value::String(input) = &mut tool_call.fn_arguments {
+									input.push_str(&delta);
 								}
 								return Poll::Ready(Some(Ok(InterStreamEvent::ToolCallChunk(tool_call.clone()))));
 							}
