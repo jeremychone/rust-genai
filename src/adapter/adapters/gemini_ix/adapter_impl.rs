@@ -397,6 +397,7 @@ impl GeminiIxAdapter {
 							ContentPart::ToolCall(_)
 							| ContentPart::ThoughtSignature(_)
 							| ContentPart::ReasoningContent(_)
+							| ContentPart::Commentary(_)
 							| ContentPart::Custom(_) => (),
 						}
 					}
@@ -447,6 +448,7 @@ impl GeminiIxAdapter {
 								}));
 							}
 							ContentPart::ReasoningContent(_)
+							| ContentPart::Commentary(_)
 							| ContentPart::ToolResponse(_)
 							| ContentPart::Custom(_) => (),
 						}

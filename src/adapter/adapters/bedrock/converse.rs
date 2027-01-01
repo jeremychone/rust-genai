@@ -486,6 +486,7 @@ fn user_content_to_converse_blocks(content: MessageContent, document_names: &mut
 			ContentPart::ThoughtSignature(_) => {}
 			ContentPart::ReasoningContent(_) => {}
 			ContentPart::Custom(_) => {}
+			ContentPart::Commentary(_) => {}
 		}
 	}
 	blocks
@@ -557,6 +558,7 @@ fn assistant_content_to_converse_blocks(content: MessageContent, publisher: Bedr
 			ContentPart::Binary(_) => {}
 			ContentPart::ToolResponse(_) => {}
 			ContentPart::Custom(_) => {}
+			ContentPart::Commentary(_) => {}
 			// Consumed above.
 			ContentPart::ThoughtSignature(_) | ContentPart::ReasoningContent(_) => {}
 		}

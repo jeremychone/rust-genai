@@ -173,6 +173,28 @@ impl MessageContent {
 		self.parts.into_iter().filter_map(|p| p.into_text()).collect()
 	}
 
+	/// Return all commentary parts as borrowed strings.
+	pub fn commentaries(&self) -> Vec<&str> {
+		self.parts.iter().filter_map(ContentPart::as_commentary).collect()
+	}
+
+	/// Consume and return all commentary parts as owned strings.
+	pub fn into_commentaries(self) -> Vec<String> {
+		self.parts.into_iter().filter_map(ContentPart::into_commentary).collect()
+	}
+
+	/// Iterate over commentary and text parts in stored order.
+	pub fn commentary_and_text_parts(&self) -> impl Iterator<Item = &ContentPart> + '_ {
+		self.parts.iter().filter(|p| p.is_commentary() || p.is_text())
+	}
+
+	/// Return commentary and text as borrowed strings, preserving stored order and duplicates.
+	pub fn commentary_and_texts(&self) -> Vec<&str> {
+		self.commentary_and_text_parts()
+			.filter_map(|p| p.as_commentary().or_else(|| p.as_text()))
+			.collect()
+	}
+
 	pub fn binaries(&self) -> Vec<&Binary> {
 		self.parts.iter().filter_map(|p| p.as_binary()).collect()
 	}
@@ -383,6 +405,11 @@ impl MessageContent {
 	/// True if at least one part is text.
 	pub fn contains_text(&self) -> bool {
 		self.parts.iter().any(|p| p.is_text())
+	}
+
+	/// True if at least one part is commentary.
+	pub fn contains_commentary(&self) -> bool {
+		self.parts.iter().any(ContentPart::is_commentary)
 	}
 
 	/// True if at least one part is binary.

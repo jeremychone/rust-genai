@@ -551,12 +551,6 @@ async fn check_stream_error(scenario: &str, partial: bool) -> TestResult<()> {
 
 		// -- Verify start and partial chunks
 		assert!(matches!(stream.next().await, Some(Ok(ChatStreamEvent::Start))));
-		if partial {
-			assert!(matches!(
-				stream.next().await,
-				Some(Ok(ChatStreamEvent::Chunk(chunk))) if chunk.content == "Partial answer"
-			));
-		}
 
 		// -- Verify error response
 		match stream.next().await {

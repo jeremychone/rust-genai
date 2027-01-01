@@ -283,6 +283,8 @@ Different providers support different variants and scopes.
 - **Mutation**: `push(part)`, `insert(idx, part)`, `prepend(part)`, `extend_front(parts)`, `append(part)` (chainable), `extended(iter)` (chainable).
 - **Getters**: `parts()`, `into_parts()`, `texts()`, `into_texts()`, `binaries()`, `into_binaries()`, `thought_signatures()`, `into_thought_signatures()`, `tool_calls()`, `into_tool_calls()`, `tool_responses()`, `into_tool_responses()`, `custom_parts()`, `into_custom_parts()`.
 - **Convenient**: `first_text()`, `into_first_text()`, `first_thought_signature()`, `into_first_thought_signature()`, `joined_texts()` (joins with blank line), `into_joined_texts()`.
+- **Commentary helpers**: `commentaries()`, `into_commentaries()`, `contains_commentary()`. Ordinary text accessors exclude commentary.
+- **Combined view**: `commentary_and_text_parts()` iterates borrowed `Commentary` and `Text` parts in stored order without allocating. `commentary_and_texts()` collects the same parts as borrowed strings, preserving duplicates.
 - **Queries**: `is_empty()`, `len()`, `is_text_empty()`, `is_text_only()`, `contains_text()`, `contains_binary()`, `contains_tool_call()`, `contains_tool_response()`, `contains_thought_signature()`, `contains_custom()`.
 - **Reasoning helpers**: `reasoning_contents()`, `into_reasoning_contents()`, `first_reasoning_content()`, `into_first_reasoning_content()`, `joined_reasoning_content()`, `contains_reasoning_content()`. Since v0.6.0.
 - `size()`: Approximate in-memory size.
@@ -294,6 +296,7 @@ Different providers support different variants and scopes.
 A single content segment in a chat message.
 
 - `Text(String)`: Plain text. `From<String>`, `From<&String>`, `From<&str>`.
+- `Commentary(String)`: Intermediate assistant text, distinct from reasoning and answer text. Use `is_commentary()`, `as_commentary()`, and `into_commentary()`. OpenAI Responses messages with `phase: "commentary"` populate this part; other phases remain `Text`. On OpenAI Responses history replay, only assistant commentary receives a phase. Adjacent same-kind parts may be grouped into one item. Other adapters ignore commentary on requests. Downstream exhaustive matches must handle the new variant.
 - `Binary(Binary)`: Images/PDFs/Audio. `From<Binary>`.
 - `ToolCall(ToolCall)`: Model-requested function call. `From<ToolCall>`.
 - `ToolResponse(ToolResponse)`: Result of function call. `From<ToolResponse>`.
@@ -554,11 +557,14 @@ Implements `Stream<Item = Result<ChatStreamEvent>>`.
 
 - `Start`: Emitted once at the start.
 - `Chunk(StreamChunk)`: Assistant text content chunk. `StreamChunk { content: String }`.
+- `CommentaryChunk(StreamChunk)`: Intermediate assistant commentary, separate from answer text and reasoning. OpenAI Responses emits these events even with accumulation disabled. Downstream exhaustive matches must handle the new variant.
 - `ReasoningChunk(StreamChunk)`: Reasoning content chunk.
 - `ThoughtSignatureChunk(StreamChunk)`: Thought signature chunk.
 - `ToolCallChunk(ToolChunk)`: Tool-call chunk. `ToolChunk { tool_call: ToolCall }`.
 - `Heartbeat`: Provider-neutral keep-alive, emitted for SSE ping messages such as Anthropic's. Since v0.7.0.
 - `End(StreamEnd)`: End of stream with captured data.
+
+OpenAI Responses text deltas with no recognized phase can be delayed until the message item ends or the stream finishes successfully. These deltas keep their order within each item but can follow live chunks from other items. Unresolved deltas are not flushed on error.
 
 ### `ChatFrameSink`
 
@@ -570,7 +576,7 @@ Observer for raw provider stream frames, attached with `ChatOptions::with_raw_fr
 
 - `captured_usage`: `Option<Usage>` (always populated when returned by the provider).
 - `captured_stop_reason`: `Option<StopReason>`. Since v0.6.0.
-- `captured_content`: `Option<MessageContent>` (text, tools, thoughts; ordering: ThoughtSignature -> Text -> ToolCall; populated when `stream_accumulation` is `Full`).
+- `captured_content`: `Option<MessageContent>`. With `stream_accumulation` set to `Full`, OpenAI Responses turns containing commentary preserve provider output order among commentary, answer text, and tool calls, after leading thought signatures. Without commentary, the existing capture order and concatenated answer text are unchanged.
 - `captured_reasoning_content`: Concatenated reasoning content when `ChatOptions.stream_accumulation` is `StreamAccumulation::Full`. Updated in v0.6.0 for assistant message handoff via `into_assistant_message_for_tool_use()`.
 - `captured_response_id`: Response ID for stateful OpenAI Responses continuation. Since v0.6.0.
 - `captured_response_headers`: `Option<Headers>` with the HTTP response headers (always populated on HTTP streams). Since v0.8.0.
@@ -581,7 +587,7 @@ Observer for raw provider stream frames, attached with `ChatOptions::with_raw_fr
 
 Module: `genai::chat::printer`.
 
-- `print_chat_stream(chat_res, options)`: Writes streamed response to stdout, returns concatenated content as `String`.
+- `print_chat_stream(chat_res, options)`: Writes the streamed response to stdout and returns concatenated answer text. Commentary is printed only in event-printing mode and never included in the returned string.
 - `PrintChatStreamOptions`:
   - `from_print_events(bool)`: When true, prints event markers and tool-call metadata.
 - Has its own `printer::Error` type (wraps `tokio::io::Error` and `genai::Error`).

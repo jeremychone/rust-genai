@@ -54,9 +54,11 @@ pub struct InterStreamEnd {
 pub enum InterStreamEvent {
 	Start,
 	Chunk(String),
+	CommentaryChunk(String),
 	ReasoningChunk(String),
 	ThoughtSignatureChunk(String),
 	ToolCallChunk(crate::chat::ToolCall),
 	Heartbeat,
 	End(InterStreamEnd),
+	EndWithOrderedContent(InterStreamEnd, Vec<crate::chat::ContentPart>),
 }

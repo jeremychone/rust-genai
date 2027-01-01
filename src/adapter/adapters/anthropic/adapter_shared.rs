@@ -244,6 +244,7 @@ impl AnthropicAdapter {
 								}
 								ContentPart::ThoughtSignature(_) => {}
 								ContentPart::ReasoningContent(_) => {}
+								ContentPart::Commentary(_) => {}
 								ContentPart::Custom(custom_part) => values.push(custom_part.data),
 							}
 						}
@@ -354,6 +355,7 @@ impl AnthropicAdapter {
 							// Unsupported for assistant role in Anthropic message content
 							ContentPart::Binary(_) => {}
 							ContentPart::ToolResponse(_) => {}
+							ContentPart::Commentary(_) => {}
 							ContentPart::ThoughtSignature(_) | ContentPart::ReasoningContent(_) => {}
 							// OpenRouter's reasoning blocks aren't Anthropic content: it refuses
 							// their `type` with a 400 when a conversation moves here.

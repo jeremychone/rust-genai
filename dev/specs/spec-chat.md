@@ -13,7 +13,7 @@ The module exports the following key data structures:
   - `ChatMessage`: Represents a single interaction turn, comprising a `ChatRole`, `MessageContent`, and optional `MessageOptions`.
   - `ChatRole`: Enum defining message roles (`System`, `User`, `Assistant`, `Tool`).
   - `MessageContent`: A unified container for multi-part content, wrapping a list of `ContentPart`s.
-  - `ContentPart`: Enum defining content types: `Text`, `Binary`, `ToolCall`, `ToolResponse`.
+  - `ContentPart`: Enum defining content types, including `Text`, `Commentary`, `Binary`, `ToolCall`, and `ToolResponse`.
   - `Binary`, `BinarySource`: Structures defining binary payloads (e.g., images), sourced via base64 or URL.
   - `MessageOptions`, `CacheControl`: Per-message configuration hints (e.g., for cache behavior).
 
@@ -28,7 +28,7 @@ The module exports the following key data structures:
 
 - **Streaming:**
   - `ChatStream`: A `futures::Stream` implementation yielding `ChatStreamEvent`s.
-  - `ChatStreamEvent`: Enum defining streaming events: `Start`, `Chunk` (content), `ReasoningChunk`, `ToolCallChunk`, and `End`.
+  - `ChatStreamEvent`: Enum defining streaming events: `Start`, `Chunk` (answer text), `CommentaryChunk`, `ReasoningChunk`, `ThoughtSignatureChunk`, `ToolCallChunk`, `Heartbeat`, and `End`.
   - `StreamEnd`: Terminal event data including optional captured usage, content, and reasoning content.
 
 - **Tooling:**
@@ -88,6 +88,12 @@ The functionality is divided into specialized files/sub-modules:
   - singular `From<ToolCall>`
   - first-item helpers for text, reasoning content, and thought signatures
   - `contains_binary()`
+
+- `MessageContent` text accessors exclude `Commentary`. Use `commentaries()`, `into_commentaries()`, and `contains_commentary()` to access it separately. `commentary_and_text_parts()` borrows both kinds in stored order without allocating; `commentary_and_texts()` returns their borrowed strings in that order, preserving duplicates.
+
+- Non-streaming OpenAI Responses output with `phase: "commentary"` becomes `Commentary`; other phases and missing phases remain `Text`. On replay, assistant commentary and text become separate items, with ordinary text left unphased. Replay preserves classification, not exact provider message boundaries. Other adapters ignore commentary on requests.
+
+- Streaming OpenAI Responses emits commentary as `CommentaryChunk` regardless of accumulation. Deltas without a recognized phase may be delayed until the message item or stream ends successfully, and can follow live chunks from other items. With full accumulation, turns containing commentary preserve provider output order among commentary, answer text, and tool calls. Turns without commentary retain the existing concatenated answer capture.
 
 - `ChatOptions` includes both:
   - `with_stop_sequences(...)` for replacement-style bulk assignment

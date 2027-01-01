@@ -8,7 +8,7 @@ use std::net::{Shutdown, TcpListener};
 
 use futures::StreamExt;
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatOptions, ChatRequest, ChatStreamEvent};
+use genai::chat::{ChatOptions, ChatRequest, ChatStreamEvent, ContentPart, MessageContent};
 use genai::resolver::{AuthData, Endpoint};
 use genai::{Client, ModelIden, ServiceTarget};
 
@@ -118,7 +118,127 @@ async fn test_terminal_event_http_error_is_reported_once() {
 	assert!(!outcome.saw_end);
 }
 
+#[tokio::test]
+async fn test_openai_resp_stream_commentary_resolves_phases_and_preserves_capture_order() -> TestResult<()> {
+	// -- Setup & Fixtures
+	let frames = [
+		r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"message","phase":"commentary"}}"#,
+		r#"{"type":"response.output_text.delta","output_index":0,"content_index":1,"delta":"Second part"}"#,
+		r#"{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"Same"}"#,
+		TOOL_CALL_ADDED,
+		TOOL_CALL_DELTA,
+		r#"{"type":"response.output_text.delta","output_index":2,"delta":"Late"}"#,
+		r#"{"type":"response.output_item.added","output_index":3,"item":{"type":"message","phase":"final_answer"}}"#,
+		r#"{"type":"response.output_text.delta","output_index":3,"delta":"Same"}"#,
+		r#"{"type":"response.output_item.done","output_index":2,"item":{"type":"message","phase":"commentary","content":[{"type":"output_text","text":"Late"}]}}"#,
+		r#"{"type":"response.output_text.delta","output_index":4,"delta":"Terminal"}"#,
+		r#"{"type":"response.output_text.delta","output_index":5,"delta":"Unphased"}"#,
+		r#"{"type":"response.output_text.delta","output_index":6,"delta":"Unknown"}"#,
+		r#"{"type":"response.output_item.done","output_index":6,"item":{"type":"message","phase":"future_phase"}}"#,
+		r#"{"type":"response.completed","response":{"id":"resp1","status":"completed","model":"gpt-5","output":[{"type":"message"},{"type":"function_call"},{"type":"message"},{"type":"message"},{"type":"message","phase":"commentary","content":[{"type":"output_text","text":"Terminal"}]},{"type":"message","phase":null},{"type":"message"}]}}"#,
+	];
+
+	for accumulate in [false, true] {
+		// -- Exec
+		let port = serve("200 OK", sse(&frames));
+		let outcome = run_on_port_with_accumulation(port, accumulate).await;
+
+		// -- Check
+		assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+		assert!(outcome.saw_end);
+		assert_eq!(
+			outcome.chunks.iter().map(|(is_commentary, text)| (*is_commentary, text.as_str())).collect::<Vec<_>>(),
+			[
+				(true, "Second part"),
+				(true, "Same"),
+				(false, "Same"),
+				(true, "Late"),
+				(false, "Unknown"),
+				(true, "Terminal"),
+				(false, "Unphased"),
+			]
+		);
+		if accumulate {
+			let content = outcome.captured_content.ok_or("Should have captured content")?;
+			assert_eq!(content.texts(), ["Same", "Unphased", "Unknown"]);
+			assert_eq!(content.commentaries(), ["Same", "Second part", "Late", "Terminal"]);
+			assert_eq!(
+				content.commentary_and_texts(),
+				["Same", "Second part", "Late", "Same", "Terminal", "Unphased", "Unknown"]
+			);
+			assert!(matches!(
+				content.parts().get(2),
+				Some(ContentPart::ToolCall(call)) if call.call_id == "call_1"
+			));
+			assert_eq!(outcome.tool_calls, 1);
+		} else {
+			assert!(outcome.captured_content.is_none());
+		}
+	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn test_openai_resp_stream_commentary_without_answer() -> TestResult<()> {
+	// -- Setup & Fixtures
+	let frames = [
+		r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"message","phase":"commentary"}}"#,
+		TEXT_DELTA,
+		COMPLETED,
+	];
+
+	// -- Exec
+	let outcome = run(&frames).await;
+
+	// -- Check
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+	assert_eq!(outcome.text, None);
+	let content = outcome.captured_content.ok_or("Should have captured commentary")?;
+	assert_eq!(content.commentaries(), ["Hel"]);
+	Ok(())
+}
+
+#[tokio::test]
+async fn test_openai_resp_stream_without_commentary_keeps_legacy_capture_order() {
+	// -- Setup & Fixtures
+	let frames = [
+		TEXT_DELTA,
+		r#"{"type":"response.output_text.delta","output_index":1,"delta":"lo"}"#,
+		r#"{"type":"response.output_item.done","output_index":1,"item":{"type":"message"}}"#,
+		COMPLETED,
+	];
+
+	// -- Exec
+	let outcome = run(&frames).await;
+
+	// -- Check
+	assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+	assert!(outcome.saw_end);
+	assert_eq!(outcome.text.as_deref(), Some("Hello"));
+}
+
+#[tokio::test]
+async fn test_openai_resp_stream_error_discards_unresolved_text() {
+	// -- Setup & Fixtures
+	let frames = [
+		TEXT_DELTA,
+		r#"{"type":"error","message":"provider error"}"#,
+		COMPLETED,
+	];
+
+	// -- Exec
+	let outcome = run(&frames).await;
+
+	// -- Check
+	assert_eq!(outcome.errors.len(), 1, "expected one error: {:?}", outcome.errors);
+	assert!(outcome.chunks.is_empty());
+	assert!(!outcome.saw_end);
+}
+
 // region:    --- Support
+
+type TestResult<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 fn serve(status: &str, body: String) -> u16 {
 	serve_with_length(status, body.len(), body)
@@ -153,6 +273,8 @@ struct Outcome {
 	text: Option<String>,
 	tool_calls: usize,
 	errors: Vec<String>,
+	chunks: Vec<(bool, String)>,
+	captured_content: Option<MessageContent>,
 }
 
 async fn run(frames: &[&str]) -> Outcome {
@@ -165,18 +287,24 @@ async fn run_with_status(status: &str, body: String) -> Outcome {
 }
 
 async fn run_on_port(port: u16) -> Outcome {
+	run_on_port_with_accumulation(port, true).await
+}
+
+async fn run_on_port_with_accumulation(port: u16, accumulate: bool) -> Outcome {
 	let client = Client::builder().build().expect("client");
 	let target = ServiceTarget {
 		endpoint: Endpoint::from_owned(format!("http://127.0.0.1:{port}/v1/")),
 		auth: AuthData::Key("test".to_string()),
 		model: ModelIden::new(AdapterKind::OpenAIResp, "gpt-5"),
 	};
-	let options = ChatOptions::default().with_stream_accumulation(true);
+	let options = ChatOptions::default().with_stream_accumulation(accumulate);
 	let mut outcome = Outcome {
 		saw_end: false,
 		text: None,
 		tool_calls: 0,
 		errors: Vec::new(),
+		chunks: Vec::new(),
+		captured_content: None,
 	};
 	let response = match client
 		.exec_chat_stream(target, ChatRequest::from_user("hi"), Some(&options))
@@ -197,7 +325,10 @@ async fn run_on_port(port: u16) -> Outcome {
 				outcome.saw_end = true;
 				outcome.text = end.captured_first_text().map(str::to_string);
 				outcome.tool_calls = end.captured_tool_calls().map_or(0, |calls| calls.len());
+				outcome.captured_content = end.captured_content;
 			}
+			Ok(ChatStreamEvent::Chunk(chunk)) => outcome.chunks.push((false, chunk.content)),
+			Ok(ChatStreamEvent::CommentaryChunk(chunk)) => outcome.chunks.push((true, chunk.content)),
 			Ok(_) => {}
 			Err(err) => outcome.errors.push(err.to_string()),
 		}

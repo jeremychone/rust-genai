@@ -15,13 +15,18 @@ impl ContentPart {
 
 		match item_type {
 			ItemType::Message => {
+				let is_commentary = item_value.get("phase").and_then(Value::as_str) == Some("commentary");
 				if let Ok(content) = item_value.x_remove::<Vec<Value>>("content") {
 					// each content item {}
 					for mut content_item in content {
 						if let Ok("output_text") = content_item.x_get_str("type")
 							&& let Ok(text) = content_item.x_remove::<String>("text")
 						{
-							parts.push(text.into())
+							parts.push(if is_commentary {
+								ContentPart::Commentary(text)
+							} else {
+								ContentPart::Text(text)
+							});
 						}
 					}
 				}
@@ -124,9 +129,101 @@ impl ItemType {
 
 // endregion: --- Support Type
 
+// region:    --- Tests
+
 #[cfg(test)]
 mod tests {
+	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
 	use super::*;
+	use crate::chat::MessageContent;
+	use serde_json::json;
+
+	#[test]
+	fn test_content_part_from_resp_output_item_preserves_commentary_order_and_duplicates() -> Result<()> {
+		// -- Setup & Fixtures
+		let items = [
+			json!({
+				"type": "message",
+				"phase": "commentary",
+				"content": [
+					{"type": "output_text", "text": "Hello"},
+					{"type": "output_text", "text": "Checking details."}
+				]
+			}),
+			json!({"type": "reasoning", "encrypted_content": "fixture-opaque"}),
+			json!({
+				"type": "message",
+				"phase": "commentary",
+				"content": [{"type": "output_text", "text": "Almost done."}]
+			}),
+			json!({
+				"type": "message",
+				"phase": "final_answer",
+				"content": [{"type": "output_text", "text": "Hello"}]
+			}),
+		];
+
+		// -- Exec
+		let mut content = MessageContent::default();
+		for item in items {
+			content.extend(ContentPart::from_resp_output_item(item)?);
+		}
+
+		// -- Check
+		assert_eq!(content.first_text(), Some("Hello"));
+		assert_eq!(content.texts(), ["Hello"]);
+		assert_eq!(content.joined_texts().as_deref(), Some("Hello"));
+		assert_eq!(content.commentaries(), ["Hello", "Checking details.", "Almost done."]);
+		assert_eq!(content.commentary_and_texts(), ["Hello", "Checking details.", "Almost done.", "Hello"]);
+		assert_eq!(
+			content.commentary_and_text_parts().map(ContentPart::is_commentary).collect::<Vec<_>>(),
+			[true, true, true, false]
+		);
+		assert_eq!(content.thought_signatures(), ["fixture-opaque"]);
+		Ok(())
+	}
+
+	#[test]
+	fn test_content_part_from_resp_output_item_defaults_unrecognized_phases_to_text() -> Result<()> {
+		// -- Setup & Fixtures
+		let message = json!({
+			"type": "message",
+			"content": [{"type": "output_text", "text": "Answer"}]
+		});
+
+		// -- Exec & Check
+		for phase in [None, Some(Value::Null), Some(json!("future_phase"))] {
+			let mut item = message.clone();
+			if let Some(phase) = phase {
+				item["phase"] = phase;
+			}
+			let content = MessageContent::from_parts(ContentPart::from_resp_output_item(item)?);
+			assert_eq!(content.first_text(), Some("Answer"));
+			assert!(!content.contains_commentary());
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn test_content_part_from_resp_output_item_commentary_without_answer() -> Result<()> {
+		// -- Setup & Fixtures
+		let item = json!({
+			"type": "message",
+			"phase": "commentary",
+			"content": [{"type": "output_text", "text": "Working on it."}]
+		});
+
+		// -- Exec
+		let content = MessageContent::from_parts(ContentPart::from_resp_output_item(item)?);
+
+		// -- Check
+		assert!(content.contains_commentary());
+		assert_eq!(content.first_text(), None);
+		assert_eq!(content.joined_texts(), None);
+		assert_eq!(content.into_commentaries(), ["Working on it."]);
+		Ok(())
+	}
 
 	#[test]
 	fn decodes_custom_tool_call_as_raw_string_input() {
@@ -148,3 +245,5 @@ mod tests {
 		);
 	}
 }
+
+// endregion: --- Tests
