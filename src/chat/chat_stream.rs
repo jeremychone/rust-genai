@@ -95,9 +95,12 @@ impl Stream for ChatStream {
 
 		match Pin::new(&mut this.inter_stream).poll_next(cx) {
 			Poll::Ready(Some(Ok(event))) => {
-				let chat_event = match event {
+				let mut chat_event = match event {
 					InterStreamEvent::Start => ChatStreamEvent::Start,
 					InterStreamEvent::Chunk(content) => ChatStreamEvent::Chunk(StreamChunk { content }),
+					InterStreamEvent::CommentaryChunk(content) => {
+						ChatStreamEvent::CommentaryChunk(StreamChunk { content })
+					}
 					InterStreamEvent::ReasoningChunk(content) => {
 						ChatStreamEvent::ReasoningChunk(StreamChunk { content })
 					}
@@ -108,13 +111,16 @@ impl Stream for ChatStream {
 						ChatStreamEvent::ToolCallChunk(ToolChunk { tool_call })
 					}
 					InterStreamEvent::Heartbeat => ChatStreamEvent::Heartbeat,
-					InterStreamEvent::End(inter_end) => {
-						let mut stream_end: StreamEnd = inter_end.into();
-						stream_end.captured_response_headers =
-							this.response_headers.as_ref().and_then(|slot| slot.get().cloned());
-						ChatStreamEvent::End(stream_end)
+					InterStreamEvent::End(inter_end) => ChatStreamEvent::End(inter_end.into()),
+					InterStreamEvent::EndWithOrderedContent(inter_end, parts) => {
+						ChatStreamEvent::End(StreamEnd::from_inter_end(inter_end, Some(parts)))
 					}
 				};
+
+				if let ChatStreamEvent::End(stream_end) = &mut chat_event {
+					stream_end.captured_response_headers =
+						this.response_headers.as_ref().and_then(|slot| slot.get().cloned());
+				}
 
 				// -- Frame sink: terminal hook, once, with the public StreamEnd.
 				if let Some(frame_tap) = this.frame_tap.as_ref()
@@ -128,7 +134,9 @@ impl Stream for ChatStream {
 				#[cfg(feature = "otel")]
 				if let Some(otel) = this.otel.as_mut() {
 					match &chat_event {
-						ChatStreamEvent::Chunk(_) | ChatStreamEvent::ReasoningChunk(_) => {
+						ChatStreamEvent::Chunk(_)
+						| ChatStreamEvent::CommentaryChunk(_)
+						| ChatStreamEvent::ReasoningChunk(_) => {
 							if !otel.first_chunk_recorded {
 								otel.first_chunk_recorded = true;
 								let seconds = otel.start.elapsed().as_secs_f64();
@@ -178,6 +186,9 @@ pub enum ChatStreamEvent {
 	/// Assistant content chunk (text).
 	Chunk(StreamChunk),
 
+	/// Intermediate assistant commentary, separate from answer text and reasoning.
+	CommentaryChunk(StreamChunk),
+
 	/// Reasoning content chunk.
 	ReasoningChunk(StreamChunk),
 
@@ -224,6 +235,8 @@ pub struct StreamEnd {
 	/// `ChatOptions.stream_accumulation` is [`StreamAccumulation::Full`](crate::chat::StreamAccumulation::Full).
 	/// Note: Since 0.4.0 this includes tool calls as well (for API symmetry with `ChatResponse`);
 	///       use `.captured_tool_calls()` or `.captured_texts()`.
+	/// When OpenAI Responses emits commentary, this also contains commentary and preserves
+	/// provider output order among commentary, answer text, and tool calls.
 	pub captured_content: Option<MessageContent>,
 
 	/// Accumulated reasoning content when `ChatOptions.stream_accumulation` is
@@ -239,6 +252,13 @@ pub struct StreamEnd {
 
 impl From<InterStreamEnd> for StreamEnd {
 	fn from(inter_end: InterStreamEnd) -> Self {
+		Self::from_inter_end(inter_end, None)
+	}
+}
+
+/// Internal conversion of captured stream content.
+impl StreamEnd {
+	fn from_inter_end(inter_end: InterStreamEnd, mut ordered_content: Option<Vec<ContentPart>>) -> Self {
 		let captured_text_content = inter_end.captured_text_content;
 		let mut captured_tool_calls = inter_end.captured_tool_calls;
 
@@ -277,13 +297,21 @@ impl From<InterStreamEnd> for StreamEnd {
 		if !mirrored_signatures.is_empty() {
 			// Also attach thoughts to the first tool call so callers that retain only
 			// captured tool calls can still preserve the provider continuation data.
-			if let Some(tool_calls) = captured_tool_calls.as_mut()
-				&& let Some(first_call) = tool_calls.first_mut()
-			{
+			let first_call = match ordered_content.as_mut() {
+				Some(parts) => parts.iter_mut().find_map(|part| match part {
+					ContentPart::ToolCall(tool_call) => Some(tool_call),
+					_ => None,
+				}),
+				None => captured_tool_calls.as_mut().and_then(|calls| calls.first_mut()),
+			};
+			if let Some(first_call) = first_call {
 				first_call.thought_signatures.get_or_insert(mirrored_signatures);
 			}
 		}
 
+		if let Some(parts) = ordered_content {
+			leading_content.extend(parts);
+		}
 		let mut captured_content = (!leading_content.is_empty()).then(|| MessageContent::from_parts(leading_content));
 		if let Some(captured_text_content) = captured_text_content {
 			// This `captured_text_content` is the concatenation of all text chunks received.
@@ -317,14 +345,16 @@ impl From<InterStreamEnd> for StreamEnd {
 /// Getters
 impl StreamEnd {
 	/// Returns the first captured text, if any.
-	/// This is the concatenation of all streamed text chunks.
+	/// This is the concatenation of streamed answer chunks unless the response
+	/// preserves separate answer parts because it also contains commentary.
 	pub fn captured_first_text(&self) -> Option<&str> {
 		let captured_content = self.captured_content.as_ref()?;
 		captured_content.first_text()
 	}
 
 	/// Consumes `self` and returns the first captured text, if any.
-	/// This is the concatenation of all streamed text chunks.
+	/// This is the concatenation of streamed answer chunks unless the response
+	/// preserves separate answer parts because it also contains commentary.
 	pub fn captured_into_first_text(self) -> Option<String> {
 		let captured_content = self.captured_content?;
 		captured_content.into_first_text()

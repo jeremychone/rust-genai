@@ -948,6 +948,111 @@ fn test_flatkey_dispatch_preserves_model_and_uses_flatkey_endpoint() -> Result<(
 	Ok(())
 }
 
+#[test]
+fn test_bf16_dispatch_preserves_model_and_uses_bf16_endpoint() -> Result<()> {
+	// -- Setup & Fixtures
+	let kind = AdapterKind::from_model("bf16::deepseek/deepseek-v4.1-flash-uncensored")?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "bf16::deepseek/deepseek-v4.1-flash-uncensored"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let request = AdapterDispatcher::to_web_request_data(
+		target.clone(),
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::Bf16);
+	assert_eq!(kind.as_str(), "Bf16");
+	assert_eq!(kind.as_lower_str(), "bf16");
+	assert_eq!(kind.default_key_env_name(), Some("BF16_API_KEY"));
+	assert!(matches!(
+		AdapterDispatcher::default_auth(kind),
+		AuthData::FromEnv(ref env_name) if env_name == "BF16_API_KEY"
+	));
+	assert_eq!(request.url, "https://api.bf16.ai/v1/chat/completions");
+	assert_eq!(
+		request.payload.x_get::<String>("model")?,
+		"deepseek/deepseek-v4.1-flash-uncensored"
+	);
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+
+	// -- Exec & Check
+	// BF16.ai does not expose an embeddings endpoint.
+	let embed_res =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default());
+	assert!(matches!(
+		embed_res,
+		Err(crate::Error::AdapterNotSupported {
+			adapter_kind: AdapterKind::Bf16,
+			..
+		})
+	));
+	Ok(())
+}
+
+#[test]
+fn test_aiapi_network_dispatch_preserves_model_and_uses_aiapi_network_endpoint() -> Result<()> {
+	// -- Setup & Fixtures
+	let kind = AdapterKind::from_model("aiapi_network::deepseek-v4.1-flash")?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, "aiapi_network::deepseek-v4.1-flash"),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let request = AdapterDispatcher::to_web_request_data(
+		target,
+		ServiceType::Chat,
+		ChatRequest::from_user("hello"),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::AiapiNetwork);
+	assert_eq!(kind.default_key_env_name(), Some("AI_API_KEY"));
+	assert_eq!(request.url, "https://api.aiapi.network/v1/chat/completions");
+	assert_eq!(request.payload.x_get::<String>("model")?, "deepseek-v4.1-flash");
+	let has_bearer = request
+		.headers
+		.iter()
+		.any(|(name, value)| name.eq_ignore_ascii_case("authorization") && value == "Bearer test-key");
+	assert!(has_bearer);
+	Ok(())
+}
+
+#[test]
+fn test_aiapi_network_dispatch_embeddings() -> Result<()> {
+	// -- Setup & Fixtures
+	let model = "aiapi_network::text-embedding-3-large";
+	let kind = AdapterKind::from_model(model)?;
+	let target = ServiceTarget {
+		model: ModelIden::new(kind, model),
+		auth: AuthData::from_single("test-key"),
+		endpoint: AdapterDispatcher::default_endpoint(kind),
+	};
+
+	// -- Exec
+	let embed =
+		AdapterDispatcher::to_embed_request_data(target, EmbedRequest::new("hello"), EmbedOptionsSet::default())?;
+
+	// -- Check
+	assert_eq!(kind, AdapterKind::AiapiNetwork);
+	assert_eq!(embed.url, "https://api.aiapi.network/v1/embeddings");
+	assert_eq!(embed.payload.x_get::<String>("model")?, "text-embedding-3-large");
+	Ok(())
+}
+
 // region:    --- Infer
 
 #[test]
@@ -1337,3 +1442,29 @@ fn support_ollama_payload(reasoning_effort: Option<ReasoningEffort>) -> Result<V
 }
 
 // endregion: --- Support
+
+#[test]
+fn test_openai_compatible_request_ignores_commentary() -> Result<()> {
+	// -- Setup & Fixtures
+	let assistant = ChatMessage::assistant(vec![
+		ContentPart::Commentary("Checking.".to_string()),
+		ContentPart::from_text("Done."),
+	]);
+
+	// -- Exec
+	let request = DeepSeekAdapter::to_web_request_data(
+		ServiceTarget {
+			model: ModelIden::new(AdapterKind::DeepSeek, "deepseek-v4-flash"),
+			auth: AuthData::from_single("test-key"),
+			endpoint: Endpoint::from_static("https://api.deepseek.com/v1/"),
+		},
+		ServiceType::Chat,
+		ChatRequest::from_user("hello").append_message(assistant),
+		ChatOptionsSet::default(),
+	)?;
+
+	// -- Check
+	assert_eq!(request.payload["messages"][1]["content"], "Done.");
+	assert!(request.payload["messages"][1].get("phase").is_none());
+	Ok(())
+}

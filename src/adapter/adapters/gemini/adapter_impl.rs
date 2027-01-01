@@ -711,6 +711,7 @@ impl GeminiAdapter {
 							}
 
 							ContentPart::ReasoningContent(_) => {}
+							ContentPart::Commentary(_) => {}
 							// Custom are ignored for this logic
 							ContentPart::Custom(_) => {}
 						}
@@ -741,6 +742,7 @@ impl GeminiAdapter {
 								}));
 							}
 							ContentPart::ReasoningContent(_) => {}
+							ContentPart::Commentary(_) => {}
 							_ => {
 								return Err(Error::MessageContentTypeNotSupported {
 									model_iden: model_iden.clone(),
@@ -1010,6 +1012,7 @@ impl GeminiModelPart {
 				ContentPart::Binary(_)
 				| ContentPart::ToolResponse(_)
 				| ContentPart::ReasoningContent(_)
+				| ContentPart::Commentary(_)
 				| ContentPart::Custom(_) => {}
 			}
 		}

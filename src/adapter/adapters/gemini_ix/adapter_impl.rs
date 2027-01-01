@@ -1,7 +1,7 @@
 use super::GeminiIxStreamer;
 use super::ix_types::{IxInteraction, ix_status_to_stop_reason};
 use crate::adapter::adapters::gemini::GeminiAdapter;
-use crate::adapter::adapters::support::get_api_key;
+use crate::adapter::adapters::support::{deep_merge, get_api_key};
 use crate::adapter::{Adapter, AdapterDispatcher, AdapterKind, ServiceType, WebRequestData};
 use crate::chat::{
 	Binary, BinarySource, ChatMessage, ChatOptionsSet, ChatRequest, ChatResponse, ChatResponseFormat, ChatRole,
@@ -57,22 +57,6 @@ fn ix_tool_choice(tool_choice: Option<&ToolChoice>) -> Option<Value> {
 				"tools": [name],
 			}
 		})),
-	}
-}
-
-fn deep_merge(target: &mut Value, overlay: Value) {
-	match (target, overlay) {
-		(Value::Object(target_map), Value::Object(overlay_map)) => {
-			for (key, overlay_value) in overlay_map {
-				match target_map.get_mut(&key) {
-					Some(target_value) => deep_merge(target_value, overlay_value),
-					None => {
-						target_map.insert(key, overlay_value);
-					}
-				}
-			}
-		}
-		(target, overlay) => *target = overlay,
 	}
 }
 
@@ -413,6 +397,7 @@ impl GeminiIxAdapter {
 							ContentPart::ToolCall(_)
 							| ContentPart::ThoughtSignature(_)
 							| ContentPart::ReasoningContent(_)
+							| ContentPart::Commentary(_)
 							| ContentPart::Custom(_) => (),
 						}
 					}
@@ -463,6 +448,7 @@ impl GeminiIxAdapter {
 								}));
 							}
 							ContentPart::ReasoningContent(_)
+							| ContentPart::Commentary(_)
 							| ContentPart::ToolResponse(_)
 							| ContentPart::Custom(_) => (),
 						}

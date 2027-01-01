@@ -32,7 +32,7 @@ genai (crate root / lib.rs)
 - **ProviderConfig**: Provider-level endpoint/auth overrides for adapter-wide operations such as model listing. Since v0.6.0.
 - **Resolvers**: User hooks to customize model mapping, authentication, and service endpoints.
 - **Bound Adapter**: Optional `Client`/`ClientBuilder` adapter constraint. Since v0.6.0. When set, bare model names route through the bound adapter instead of heuristic inference. Explicit mismatched namespaces or mismatched `ModelIden` values return `AdapterKindMismatch`.
-- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `kunavo`, `hopscotch`, `aigrow`, `scrokroad`, `atmorouter`, `flatkey`, `custom`, `xai`.
+- **AdapterKind**: Supported providers (updated in v0.6.x; custom added in v0.7.0-beta): `openai`, `openai_resp`, `anthropic`, `gemini`, `ollama`, `ollama_cloud`, `vertex`, `bedrock_api`, `bedrock_sigv4`, `github_copilot`, `opencode_go`, `groq`, `together`, `fireworks`,  `cohere`, `nebius`, `mimo`, `deepseek`, `minimax`, `mistral`, `zai`, `zai_coding`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `moonshot`, `atlascloud`, `aihubmix`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `kunavo`, `hopscotch`, `aigrow`, `scrokroad`, `atmorouter`, `flatkey`, `bf16`, `aiapi_network`, `custom`, `xai`.
   - `github_copilot` (since v0.6.0) is a GitHub Models gateway with multi-publisher namespaced models such as `github_copilot::openai/gpt-4.1-mini`, `github_copilot::anthropic/claude-sonnet-4-6`, and `github_copilot::google/gemini-2.5-pro`.
   - `ollama_cloud` (since v0.6.0) is the hosted Ollama Cloud service (`ollama.com`). It uses the same native Ollama protocol as the local `ollama` adapter but authenticates with `Authorization: Bearer $OLLAMA_API_KEY`. Use via the `ollama_cloud::model_name` namespace, for example, `ollama_cloud::gemma3:4b`.
   - `vertex` (since v0.6.0) is Google Vertex AI Model Garden routing for Gemini and Anthropic models via the `vertex::` namespace.
@@ -59,6 +59,8 @@ genai (crate root / lib.rs)
   - `scrokroad` is the [Scrokroad](https://scrokroad.com/docs) OpenAI-compatible API for open-weight models, including uncensored variants. Uses `SCROKROAD_API_KEY` and endpoint `https://api.scrokroad.com/v1/`. Select it explicitly with `scrokroad::deepseek-v4.1-flash`; the model ID is preserved. Embeddings are not supported.
   - `atmorouter` is [AtmoRouter](https://atmorouter.dev), a prepaid, pay-as-you-go OpenAI-compatible gateway. Uses `ATMOROUTER_API_KEY` and endpoint `https://atmorouter.dev/v1/`. Select it explicitly with `atmorouter::zai/glm-5.4`; the `provider/model` ID is preserved. Model IDs are listed at https://atmorouter.dev/v1/models. Embeddings are not supported.
   - `flatkey` is [Flatkey](https://flatkey.ai), an AI infrastructure platform with one key for image, video and text models. genai uses the text models through its OpenAI-compatible API, prepaid and billed per token. Uses `FLATKEY_API_KEY` and endpoint `https://router.flatkey.ai/v1/`. Select it explicitly with `flatkey::deepseek-v4-1-flash-1214`; the model ID is preserved and has no vendor prefix. Embeddings are not supported.
+  - `bf16` is [BF16.ai](https://bf16.ai), an OpenAI-compatible inference API for open-weight models (DeepSeek, GLM, Kimi, Qwen). Uses `BF16_API_KEY` and endpoint `https://api.bf16.ai/v1/`. Select it explicitly with `bf16::deepseek/deepseek-v4.1-flash-uncensored`; the `vendor/model` ID is preserved. Model IDs are listed at https://api.bf16.ai/v1/models and API docs are at https://bf16.ai/docs. Embeddings are not supported.
+  - `aiapi_network` is [AI API (aiapi.network)](https://docs.aiapi.network), a prepaid OpenAI-compatible API for models from several labs. Uses `AI_API_KEY` and endpoint `https://api.aiapi.network/v1/`. Select it explicitly with `aiapi_network::deepseek-v4.1-flash`; the model ID is preserved and has no vendor prefix. For embeddings, use an embedding model ID such as `aiapi_network::text-embedding-3-large`.
   - `infer` is the [Infer](https://infer.flow7.org) OpenAI-compatible API for GPT, Claude, Gemini and Grok models. Uses `INFER_API_KEY` and endpoint `https://infer.flow7.org/v1/`. Select it explicitly with `infer::infer/gpt-6.2-sol:low-cost`; the `infer/model:route` ID is preserved, and its suffix picks the route (`:low-cost`, `:balanced` and `:stable` are discounted routes, `:official` is the lab's own API). `all_model_names` lists chat models only (the generation models in `GET /models` are left out). Embeddings are not supported.
   - `baidu` (since v0.6.0) is Baidu's OpenAI/Anthropic compatible proxies.
   - `aliyun` (since v0.6.0) is Aliyun's namespace-only OpenAI-compatible service.
@@ -281,6 +283,8 @@ Different providers support different variants and scopes.
 - **Mutation**: `push(part)`, `insert(idx, part)`, `prepend(part)`, `extend_front(parts)`, `append(part)` (chainable), `extended(iter)` (chainable).
 - **Getters**: `parts()`, `into_parts()`, `texts()`, `into_texts()`, `binaries()`, `into_binaries()`, `thought_signatures()`, `into_thought_signatures()`, `tool_calls()`, `into_tool_calls()`, `tool_responses()`, `into_tool_responses()`, `custom_parts()`, `into_custom_parts()`.
 - **Convenient**: `first_text()`, `into_first_text()`, `first_thought_signature()`, `into_first_thought_signature()`, `joined_texts()` (joins with blank line), `into_joined_texts()`.
+- **Commentary helpers**: `commentaries()`, `into_commentaries()`, `contains_commentary()`. Ordinary text accessors exclude commentary.
+- **Combined view**: `commentary_and_text_parts()` iterates borrowed `Commentary` and `Text` parts in stored order without allocating. `commentary_and_texts()` collects the same parts as borrowed strings, preserving duplicates.
 - **Queries**: `is_empty()`, `len()`, `is_text_empty()`, `is_text_only()`, `contains_text()`, `contains_binary()`, `contains_tool_call()`, `contains_tool_response()`, `contains_thought_signature()`, `contains_custom()`.
 - **Reasoning helpers**: `reasoning_contents()`, `into_reasoning_contents()`, `first_reasoning_content()`, `into_first_reasoning_content()`, `joined_reasoning_content()`, `contains_reasoning_content()`. Since v0.6.0.
 - `size()`: Approximate in-memory size.
@@ -292,6 +296,7 @@ Different providers support different variants and scopes.
 A single content segment in a chat message.
 
 - `Text(String)`: Plain text. `From<String>`, `From<&String>`, `From<&str>`.
+- `Commentary(String)`: Intermediate assistant text, distinct from reasoning and answer text. Use `is_commentary()`, `as_commentary()`, and `into_commentary()`. OpenAI Responses messages with `phase: "commentary"` populate this part; other phases remain `Text`. On OpenAI Responses history replay, only assistant commentary receives a phase. Adjacent same-kind parts may be grouped into one item. Other adapters ignore commentary on requests. Downstream exhaustive matches must handle the new variant.
 - `Binary(Binary)`: Images/PDFs/Audio. `From<Binary>`.
 - `ToolCall(ToolCall)`: Model-requested function call. `From<ToolCall>`.
 - `ToolResponse(ToolResponse)`: Result of function call. `From<ToolResponse>`.
@@ -552,11 +557,14 @@ Implements `Stream<Item = Result<ChatStreamEvent>>`.
 
 - `Start`: Emitted once at the start.
 - `Chunk(StreamChunk)`: Assistant text content chunk. `StreamChunk { content: String }`.
+- `CommentaryChunk(StreamChunk)`: Intermediate assistant commentary, separate from answer text and reasoning. OpenAI Responses emits these events even with accumulation disabled. Downstream exhaustive matches must handle the new variant.
 - `ReasoningChunk(StreamChunk)`: Reasoning content chunk.
 - `ThoughtSignatureChunk(StreamChunk)`: Thought signature chunk.
 - `ToolCallChunk(ToolChunk)`: Tool-call chunk. `ToolChunk { tool_call: ToolCall }`.
 - `Heartbeat`: Provider-neutral keep-alive, emitted for SSE ping messages such as Anthropic's. Since v0.7.0.
 - `End(StreamEnd)`: End of stream with captured data.
+
+OpenAI Responses text deltas with no recognized phase can be delayed until the message item ends or the stream finishes successfully. These deltas keep their order within each item but can follow live chunks from other items. Unresolved deltas are not flushed on error.
 
 ### `ChatFrameSink`
 
@@ -568,7 +576,7 @@ Observer for raw provider stream frames, attached with `ChatOptions::with_raw_fr
 
 - `captured_usage`: `Option<Usage>` (always populated when returned by the provider).
 - `captured_stop_reason`: `Option<StopReason>`. Since v0.6.0.
-- `captured_content`: `Option<MessageContent>` (text, tools, thoughts; ordering: ThoughtSignature -> Text -> ToolCall; populated when `stream_accumulation` is `Full`).
+- `captured_content`: `Option<MessageContent>`. With `stream_accumulation` set to `Full`, OpenAI Responses turns containing commentary preserve provider output order among commentary, answer text, and tool calls, after leading thought signatures. Without commentary, the existing capture order and concatenated answer text are unchanged.
 - `captured_reasoning_content`: Concatenated reasoning content when `ChatOptions.stream_accumulation` is `StreamAccumulation::Full`. Updated in v0.6.0 for assistant message handoff via `into_assistant_message_for_tool_use()`.
 - `captured_response_id`: Response ID for stateful OpenAI Responses continuation. Since v0.6.0.
 - `captured_response_headers`: `Option<Headers>` with the HTTP response headers (always populated on HTTP streams). Since v0.8.0.
@@ -579,7 +587,7 @@ Observer for raw provider stream frames, attached with `ChatOptions::with_raw_fr
 
 Module: `genai::chat::printer`.
 
-- `print_chat_stream(chat_res, options)`: Writes streamed response to stdout, returns concatenated content as `String`.
+- `print_chat_stream(chat_res, options)`: Writes the streamed response to stdout and returns concatenated answer text. Commentary is printed only in event-printing mode and never included in the returned string.
 - `PrintChatStreamOptions`:
   - `from_print_events(bool)`: When true, prints event markers and tool-call metadata.
 - Has its own `printer::Error` type (wraps `tokio::io::Error` and `genai::Error`).
@@ -681,7 +689,7 @@ Single-value-per-name HTTP header map.
 
 Enum identifying the AI provider adapter.
 
-Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `kunavo`, `hopscotch`, `aigrow`, `scrokroad`, `atmorouter`, `flatkey`.
+Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `fireworks`, `together`, `groq`, `aihubmix`, `mimo`, `moonshot`, `nebius`, `xai`, `deepseek`, `zai`, `bigmodel`, `aliyun`, `qwen_cloud`, `baidu`, `cohere`, `ollama`, `ollama_cloud`, `opencode_go`, `vertex`, `github_copilot`, `bedrock_api`, `bedrock_sigv4`, `open_router`, `requesty`, `api_route`, `heabsy`, `runcrate`, `cloudgpu`, `cheapaimodel`, `standardcompute`, `uberllm`, `llmtr`, `morse`, `impact_relay`, `atlara`, `cheaper_inference`, `kunavo`, `hopscotch`, `aigrow`, `scrokroad`, `atmorouter`, `flatkey`, `bf16`, `aiapi_network`.
 
   - Namespace matches adapter lowercase name (updated in v0.6.0 with namespaces such as `open_router::`, `bedrock_api::`, `bedrock_sigv4::`, `vertex::`, `github_copilot::`, `opencode_go::`, `baidu::`, `aliyun::`, `moonshot::`, `aihubmix::`, and `ollama_cloud::`).
 
@@ -748,6 +756,8 @@ Variants (updated in v0.6.0): `openai`, `openai_resp`, `gemini`, `anthropic`, `f
   - `scrokroad::model_name` targets Scrokroad's OpenAI-compatible Chat Completions API (e.g., `scrokroad::deepseek-v4.1-flash`). Embeddings are not supported.
   - `atmorouter::model_name` targets AtmoRouter's OpenAI-compatible Chat Completions API (e.g., `atmorouter::zai/glm-5.4`). The `provider/model` ID is preserved. Embeddings are not supported.
   - `flatkey::model_name` targets Flatkey's OpenAI-compatible Chat Completions API (e.g., `flatkey::deepseek-v4-1-flash-1214`). Without the namespace, a `deepseek-` name selects DeepSeek. Embeddings are not supported.
+  - `bf16::model_name` targets BF16.ai's OpenAI-compatible Chat Completions API (e.g., `bf16::deepseek/deepseek-v4.1-flash-uncensored`). The `vendor/model` ID is preserved. Embeddings are not supported.
+  - `aiapi_network::model_name` targets AI API's OpenAI-compatible Chat Completions API (e.g., `aiapi_network::deepseek-v4.1-flash`). For embeddings, use `aiapi_network::text-embedding-3-large`.
   - `infer::model_name` targets Infer's OpenAI-compatible Chat Completions API (e.g., `infer::infer/gpt-6.2-sol:low-cost`). Embeddings are not supported.
 - **Ollama Fallback**: Unrecognized non-namespaced names default to `Ollama` adapter (localhost:11434).
 - **Reasoning Normalization**: Automatic extraction for DeepSeek/Ollama `<think>` blocks when `normalize_reasoning_content` is enabled.

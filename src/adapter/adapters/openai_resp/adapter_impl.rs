@@ -546,6 +546,7 @@ impl OpenAIRespAdapter {
 								ContentPart::ToolResponse(_) => (),
 								ContentPart::ThoughtSignature(_) => (),
 								ContentPart::ReasoningContent(_) => (),
+								ContentPart::Commentary(_) => (),
 								// Custom are ignored for this logic
 								ContentPart::Custom(_) => {}
 							}
@@ -562,6 +563,7 @@ impl OpenAIRespAdapter {
 					// Here we make sure if multiple text content part, we keep them in the same assistant message
 					// In the new OpenAI Responses API, the tool call are just items out of assistant message
 					let mut item_message_content: Vec<Value> = Vec::new();
+					let mut item_is_commentary = false;
 
 					// Pre-pass: encrypted reasoning blobs from prior turns must be
 					// carried back as top-level `{type: "reasoning"}` input items
@@ -601,8 +603,13 @@ impl OpenAIRespAdapter {
 					}
 
 					for part in msg.content {
+						let is_commentary = part.is_commentary();
 						match part {
-							ContentPart::Text(text) => {
+							ContentPart::Text(text) | ContentPart::Commentary(text) => {
+								if item_is_commentary != is_commentary {
+									flush_assistant_message(&mut input_items, &mut item_message_content, item_is_commentary);
+									item_is_commentary = is_commentary;
+								}
 								item_message_content.push(json!({
 										"type": "output_text",
 										"text": text
@@ -610,14 +617,7 @@ impl OpenAIRespAdapter {
 							}
 							ContentPart::ToolCall(tool_call) => {
 								// Make sure to create the assistant message
-								if !item_message_content.is_empty() {
-									input_items.push(json!({
-										"type": "message",
-										"role": "assistant",
-										"content": item_message_content
-									}));
-									item_message_content = Vec::new();
-								}
+								flush_assistant_message(&mut input_items, &mut item_message_content, item_is_commentary);
 								if custom_tool_names.contains(&tool_call.fn_name) {
 									let input = tool_call
 										.fn_arguments
@@ -654,13 +654,7 @@ impl OpenAIRespAdapter {
 					}
 
 					// Make sure we handle the rest of the assistant message
-					if !item_message_content.is_empty() {
-						input_items.push(json!({
-							"type": "message",
-							"role": "assistant",
-							"content": item_message_content
-						}));
-					}
+					flush_assistant_message(&mut input_items, &mut item_message_content, item_is_commentary);
 				}
 
 				// Tool Response (Function tool call output)
@@ -774,6 +768,21 @@ impl OpenAIRespAdapter {
 struct OpenAIRespRequestParts {
 	input_items: Vec<Value>,
 	tools: Option<Vec<Value>>,
+}
+
+fn flush_assistant_message(input_items: &mut Vec<Value>, content: &mut Vec<Value>, is_commentary: bool) {
+	if content.is_empty() {
+		return;
+	}
+	let mut item = json!({
+		"type": "message",
+		"role": "assistant",
+		"content": std::mem::take(content),
+	});
+	if is_commentary {
+		item["phase"] = json!("commentary");
+	}
+	input_items.push(item);
 }
 
 fn apply_resp_cache_breakpoint(_model_iden: &ModelIden, content: &mut [Value], _scope: &'static str) -> Result<()> {

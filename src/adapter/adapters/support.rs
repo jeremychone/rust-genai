@@ -21,6 +21,23 @@ pub fn new_frame_tap(model_iden: &ModelIden, options_set: &ChatOptionsSet<'_, '_
 	Some(FrameTap::new(sink, FrameCtx::new(model_iden.clone())))
 }
 
+/// Merges `overlay` into `target`, object by object. Any other value replaces the one in `target`.
+pub fn deep_merge(target: &mut Value, overlay: Value) {
+	match (target, overlay) {
+		(Value::Object(target_map), Value::Object(overlay_map)) => {
+			for (key, overlay_value) in overlay_map {
+				match target_map.get_mut(&key) {
+					Some(target_value) => deep_merge(target_value, overlay_value),
+					None => {
+						target_map.insert(key, overlay_value);
+					}
+				}
+			}
+		}
+		(target, overlay) => *target = overlay,
+	}
+}
+
 // region:    --- Usage Tokens
 
 /// Keeps the first usage parsing problem for a payload; later ones are lower priority.
