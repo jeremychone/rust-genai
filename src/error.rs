@@ -15,6 +15,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// Main GenAI error
 #[derive(Debug, From, Display)]
 #[allow(missing_docs)]
+#[non_exhaustive]
 pub enum Error {
 	// -- Chat Input
 	#[display("Chat Request has no messages. (for model {model_iden}")]

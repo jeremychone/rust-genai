@@ -5,6 +5,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 /// Resolver error type.
 #[derive(Debug, From)]
+#[non_exhaustive]
 pub enum Error {
 	/// The API key environment variable was not found.
 	ApiKeyEnvNotFound {

@@ -7,6 +7,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// WebC submodule error.
 #[allow(missing_docs)]
 #[derive(Debug, From, Display)]
+#[non_exhaustive]
 pub enum Error {
 	#[display("Response content type '{content_type}' is not JSON as expected. Response body:\n{body}")]
 	ResponseFailedNotJson { content_type: String, body: String },
