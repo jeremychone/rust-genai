@@ -153,6 +153,22 @@ pub struct ChatResponse {
 }
 
 impl ChatResponse {
+	pub fn new(model_iden: ModelIden, provider_model_iden: ModelIden) -> Self {
+		Self {
+			content: MessageContent::default(),
+			reasoning_content: None,
+			model_iden,
+			provider_model_iden,
+			stop_reason: None,
+			usage: Usage::default(),
+			captured_raw_body: None,
+			response_headers: None,
+			response_id: None,
+		}
+	}
+}
+
+impl ChatResponse {
 	/// Sets the response ID returned for stateful continuation.
 	pub fn with_response_id(mut self, id: Option<String>) -> Self {
 		self.response_id = id;
