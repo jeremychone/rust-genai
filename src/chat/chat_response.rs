@@ -116,6 +116,7 @@ impl std::fmt::Display for StopReason {
 /// Response returned by a non-streaming chat request.
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ChatResponse {
 	/// Message content returned by the assistant.
 	pub content: MessageContent,
