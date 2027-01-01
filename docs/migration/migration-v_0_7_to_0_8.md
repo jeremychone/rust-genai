@@ -10,6 +10,8 @@
 
 - `ChatResponse` can no longer be constructed with a struct literal. Use `ChatResponse::new(model_iden, provider_model_iden)`, which initializes the other fields to their defaults, then assign public fields such as `content` and `usage` as needed.
 
+- `Error` is now non-exhaustive, so matches in downstream crates must include a wildcard arm to handle future error variants.
+
 ## stream_accumulation and new include_... (away from capture_)
 
 - `stream_accumulation` is now used to tell the response to capture data during streaming
