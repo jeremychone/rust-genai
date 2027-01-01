@@ -2,11 +2,28 @@
 
 [PR #403](https://github.com/jeremychone/rust-genai/pull/403) removes four `ChatOptions` capture fields and setters. Update builder calls and struct literals.
 
-- Replace `with_capture_content(true)` and `with_capture_tool_calls(true)` with `with_stream_accumulation(true)`.
+## Non-exhaustive public types
 
-- Replace `with_capture_reasoning_content(true)` with `with_stream_accumulation(true)` to retain streamed reasoning.
+`AdapterKind` and `ChatResponse` are now marked `#[non_exhaustive]`. This is a source-breaking change for downstream crates:
 
-  - Also use `with_include_reasoning(true)` if the provider requires an explicit request for reasoning.
+- `AdapterKind` matches must include a wildcard (`_`) arm.
+
+- `ChatResponse` can no longer be constructed with a struct literal. Use `ChatResponse::new(model_iden, provider_model_iden)`, which initializes the other fields to their defaults, then assign public fields such as `content` and `usage` as needed.
+
+## stream_accumulation and new include_... (away from capture_)
+
+- `stream_accumulation` is now used to tell the response to capture data during streaming
+
+- Now, during normal execution (not streaming), data is captured if the provider sends it.
+
+- To explicitly ask a provider to send something back, use `include_...`
+
+So,
+
+- Use `with_stream_accumulation(true)` rather than `with_capture_content(true)`, `with_capture_tool_calls(true)`, or `with_capture_reasoning_content(true)`
+  - You can pass an enum as well
+
+- Also use `with_include_reasoning(true)` if the provider requires an explicit request for reasoning.
 
 - Remove `with_capture_usage(true)`. Usage is recorded whenever the provider sends it.
 
@@ -19,6 +36,8 @@ Accumulation is off by default. `true` collects text, reasoning, thought signatu
 `StreamEnd` records usage, stop reason, and response ID whenever supplied. HTTP response headers are captured independently of accumulation, with no opt-out. Use `Headers::get("x-request-id")` for case-insensitive lookup, and redact sensitive headers before logging or persisting results.
 
 In struct literals, add `response_headers: None` to `ChatResponse` and `captured_response_headers: None` to `StreamEnd` when no headers are available. Older serialized responses still deserialize.
+
+For constructing responses, especially in mocks, use `ChatResponse::new(model_iden, provider_model_iden)` to initialize defaults, then assign `content` and `usage` as needed.
 
 ## Bedrock reasoning effort and output limits
 

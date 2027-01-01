@@ -2,6 +2,8 @@
 
 ## WIP - v0.8.0-alpha.3
 
+- `!` **API CHANGE** - Mark `AdapterKind` and `ChatResponse` as `#[non_exhaustive]`. Downstream exhaustive `AdapterKind` matches need a wildcard arm, and `ChatResponse` struct literals are no longer allowed; use `ChatResponse::new(model_iden, provider_model_iden)` to initialize defaults, then assign fields as needed.
+
 - `!` **openai_resp** - Streaming assistant commentary now emits `ChatStreamEvent::CommentaryChunk`, not answer text. Deltas whose phase is unknown may arrive later. With full accumulation, turns containing commentary keep commentary, answer text, and tool calls in provider output order. Downstream exhaustive `ChatStreamEvent` matches must handle the new variant.
 
 - `!` **openai_resp** - Non-streaming assistant messages with `phase: "commentary"` now use `ContentPart::Commentary`, which is excluded from answer text getters and retains its phase in assistant history. Use `MessageContent::commentaries()` or the combined commentary and text accessors to read it. Downstream exhaustive `ContentPart` matches must handle the new variant.
