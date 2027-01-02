@@ -11,6 +11,7 @@ use crate::resolver::Endpoint;
 use crate::webc::WebClient;
 use crate::{Error, Result};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use value_ext::JsonValueExt;
 
 /// Support functions for other adapters that share Ollama APIs
@@ -84,6 +85,8 @@ impl OllamaAdapter {
 	/// Takes the GenAI ChatMessages and constructs the JSON Messages for Ollama.
 	pub(in crate::adapter::adapters) fn into_ollama_request_parts(chat_req: ChatRequest) -> Result<OllamaRequestParts> {
 		let mut messages = Vec::new();
+		// The name of each call so far, by call id, for the responses that answer it.
+		let mut call_names: HashMap<String, String> = HashMap::new();
 
 		// -- System
 		if let Some(system) = chat_req.system {
@@ -117,6 +120,7 @@ impl OllamaAdapter {
 						images.push(data);
 					}
 					ContentPart::ToolCall(tool_call) => {
+						call_names.insert(tool_call.call_id, tool_call.fn_name.clone());
 						tool_calls.push(json!({
 							"function": {
 								"name": tool_call.fn_name,
@@ -125,11 +129,15 @@ impl OllamaAdapter {
 						}));
 					}
 					ContentPart::ToolResponse(tr) => {
-						// Note: Ollama native API expects role "tool" for tool response
-						tool_responses.push(json!({
+						// Note: Ollama native API expects role "tool" for tool response, and the tool's name in `tool_name`
+						let mut tool_response = json!({
 							"role": "tool",
 							"content": tr.content,
-						}));
+						});
+						if let Some(tool_name) = tr.fn_name.or_else(|| call_names.get(&tr.call_id).cloned()) {
+							tool_response.x_insert("tool_name", tool_name)?;
+						}
+						tool_responses.push(tool_response);
 					}
 					_ => {}
 				}
@@ -316,11 +324,57 @@ mod tests {
 		assert_eq!(messages.len(), 4, "one message per tool response");
 		assert_eq!(
 			messages.get(2),
-			Some(&json!({"role": "tool", "content": r#"{"temp": 18}"#}))
+			Some(&json!({"role": "tool", "tool_name": "get_weather", "content": r#"{"temp": 18}"#}))
 		);
 		assert_eq!(
 			messages.get(3),
-			Some(&json!({"role": "tool", "content": r#"{"temp": 25}"#}))
+			Some(&json!({"role": "tool", "tool_name": "get_weather", "content": r#"{"temp": 25}"#}))
+		);
+
+		Ok(())
+	}
+
+	/// The name comes from the response's `fn_name`, else from the call it answers, else it is left out.
+	#[test]
+	fn test_into_ollama_request_parts_names_tool_responses() -> Result<()> {
+		use crate::chat::{ChatMessage, ToolCall, ToolResponse};
+
+		// -- Setup & Fixtures
+		let tool_call = |call_id: &str, fn_name: &str| ToolCall {
+			call_id: call_id.to_string(),
+			fn_name: fn_name.to_string(),
+			fn_arguments: json!({"city": "Paris"}),
+			thought_signatures: None,
+		};
+		let chat_req = ChatRequest::new(vec![
+			ChatMessage::user("Temperature and conditions in Paris?"),
+			ChatMessage::from(vec![
+				tool_call("call_1", "get_temperature"),
+				tool_call("call_2", "get_conditions"),
+			]),
+			ChatMessage::from(vec![
+				ToolResponse::new("call_2", "Sunny"),
+				ToolResponse::new("call_1", "18").with_fn_name("read_thermometer"),
+				ToolResponse::new("call_unknown", "?"),
+			]),
+			// Call ids can come back in a later turn, and the latest call wins.
+			ChatMessage::from(vec![tool_call("call_1", "get_humidity")]),
+			ChatMessage::from(vec![ToolResponse::new("call_1", "40%")]),
+		]);
+
+		// -- Exec
+		let OllamaRequestParts { messages, .. } = OllamaAdapter::into_ollama_request_parts(chat_req)?;
+
+		// -- Check
+		let tool_messages: Vec<&Value> = messages.iter().filter(|m| m["role"] == "tool").collect();
+		assert_eq!(
+			tool_messages,
+			[
+				&json!({"role": "tool", "tool_name": "get_conditions", "content": "Sunny"}),
+				&json!({"role": "tool", "tool_name": "read_thermometer", "content": "18"}),
+				&json!({"role": "tool", "content": "?"}),
+				&json!({"role": "tool", "tool_name": "get_humidity", "content": "40%"}),
+			]
 		);
 
 		Ok(())
